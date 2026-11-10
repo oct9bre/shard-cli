@@ -509,32 +509,34 @@ The engine does not distinguish between them.
 
 # 13. Example Authoring Model
 
-A possible document format could allow a slide to declare its exits:
+A slide declares its exits in a YAML frontmatter block:
 
 ```md
-@slide present
+---
+id: present
+left: birthday
+right: realization
+down: memory
+up: future
+---
 
 I built a new place for my writing.
-
-@left birthday
-@right realization
-@down memory
-@up future
 ```
 
 Another slide:
 
 ```md
-@slide memory
+---
+id: memory
+up: present
+down: deeper-memory
+---
 
 I remember that day.
 
 Seddik nudged my shoulder.
 
 "Safia is sitting behind you."
-
-@up present
-@down deeper-memory
 ```
 
 The important part is not the exact syntax.

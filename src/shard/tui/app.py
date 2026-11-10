@@ -1,7 +1,10 @@
+from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Vertical
-from textual.widgets import Footer, Static, Markdown
+from textual.containers import Container, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Footer, Markdown, Static
+from rich.text import Text
 
 from ..core.graph import Engine
 from ..core.models import Direction
@@ -26,20 +29,74 @@ TOKYO = {
     "red": "#f7768e",
 }
 
+MAX_LABEL = 14
+
+
+def _visible_len(markup: str) -> int:
+    """Length of a rich-markup string as it appears on screen."""
+    return len(Text.from_markup(markup).plain)
+
+
+def _center(markup: str, width: int) -> str:
+    padding = max(0, width - _visible_len(markup))
+    left = padding // 2
+    return " " * left + markup + " " * (padding - left)
+
+
+def _rjust(markup: str, width: int) -> str:
+    return " " * max(0, width - _visible_len(markup)) + markup
+
+
+def _ljust(markup: str, width: int) -> str:
+    return markup + " " * max(0, width - _visible_len(markup))
+
+HELP_TEXT = f"""\
+[{TOKYO['cyan']}]Movement[/]
+
+  ↑ ↓ ← → / h j k l   move through the writing
+  b                   back
+  r                   restart at the beginning
+
+[{TOKYO['cyan']}]Reading[/]
+
+  PageUp / PageDown   scroll a long slide
+  mouse wheel         scroll a long slide
+
+[{TOKYO['cyan']}]Other[/]
+
+  ?   help     q   quit
+
+[{TOKYO['comment']}]Arrows shown dim have no exit.
+● visited   ○ not visited   ↩ came from there[/]
+"""
+
 
 class SlideBody(Markdown):
     """Main content area for the current slide."""
-    pass
 
 
 class NavigationHUD(Static):
     """Spatial navigation display."""
-    pass
 
 
 class StatusBar(Static):
     """Bottom status information."""
-    pass
+
+
+class HelpScreen(ModalScreen):
+    """Keybinding reference overlay."""
+
+    BINDINGS = [
+        Binding("escape,question_mark,q", "dismiss", "Close"),
+    ]
+
+    def compose(self) -> ComposeResult:
+        with Container(id="help-box"):
+            with VerticalScroll(id="help-scroll"):
+                yield Static(HELP_TEXT, id="help-text")
+
+    def action_dismiss(self) -> None:
+        self.dismiss()
 
 
 class ShardApp(App):
@@ -61,8 +118,13 @@ class ShardApp(App):
 
     #slide-area {{
         height: 1fr;
-        padding: 1 2;
-        content-align: center middle;
+    }}
+
+    #slide-scroll {{
+        height: 1fr;
+        padding: 0 2;
+        scrollbar-size-vertical: 1;
+        scrollbar-visibility: hidden;
     }}
 
     #slide-body {{
@@ -75,7 +137,6 @@ class ShardApp(App):
     #nav-area {{
         height: 9;
         padding: 0 1;
-        content-align: center middle;
     }}
 
     #hud {{
@@ -97,14 +158,46 @@ class ShardApp(App):
         background: {TOKYO['bg_dark']};
         color: {TOKYO['comment']};
     }}
+
+    HelpScreen {{
+        align: center middle;
+        background: rgba(0, 0, 0, 0.7);
+    }}
+
+    #help-box {{
+        width: 60;
+        max-width: 90%;
+        height: auto;
+        max-height: 95%;
+        border: round {TOKYO['bg_highlight']};
+        background: {TOKYO['bg_dark']};
+        padding: 0;
+    }}
+
+    #help-scroll {{
+        width: 1fr;
+        height: auto;
+        max-height: 100%;
+        padding: 1 3;
+        scrollbar-size-vertical: 1;
+    }}
+
+    #help-text {{
+        width: 100%;
+        height: auto;
+    }}
     """
 
     BINDINGS = [
-        Binding("up,k", "move_up", "Up", show=False),
-        Binding("down,j", "move_down", "Down", show=False),
-        Binding("left,h", "move_left", "Left", show=False),
-        Binding("right,l", "move_right", "Right", show=False),
+        Binding("up,k", "move_up", "Up", show=False, priority=True),
+        Binding("down,j", "move_down", "Down", show=False, priority=True),
+        Binding("left,h", "move_left", "Left", show=False, priority=True),
+        Binding("right,l", "move_right", "Right", show=False, priority=True),
+        Binding("pageup", "scroll_up", "Scroll up", show=False),
+        Binding("pagedown", "scroll_down", "Scroll down", show=False),
         Binding("b,backspace", "go_back", "Back"),
+        Binding("r", "restart", "Restart"),
+        Binding("question_mark", "help", "Help"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -112,11 +205,13 @@ class ShardApp(App):
         super().__init__()
         self.engine = engine
         self.title = "Shard"
+        self._overflow = False
 
     def compose(self) -> ComposeResult:
         with Container(id="main-container"):
             with Vertical(id="slide-area"):
-                yield SlideBody(id="slide-body")
+                with VerticalScroll(id="slide-scroll"):
+                    yield SlideBody(id="slide-body")
             with Vertical(id="nav-area"):
                 yield NavigationHUD(id="hud")
                 yield StatusBar(id="status")
@@ -125,20 +220,56 @@ class ShardApp(App):
     def on_mount(self) -> None:
         self.render_state()
 
+    def on_resize(self, event: events.Resize) -> None:
+        self._render_hud()
+        self.call_after_refresh(self._after_layout)
+
+    def _after_layout(self) -> None:
+        scroller = self.query_one("#slide-scroll", VerticalScroll)
+        self._overflow = scroller.max_scroll_y > 1
+        self._render_status()
+
     def render_state(self) -> None:
+        self._render_hud()
+        self._render_status()
+        self.run_worker(
+            self._update_content(self.engine.current_slide.content),
+            group="slide-content",
+            exclusive=True,
+        )
+
+    async def _update_content(self, content: str) -> None:
+        body = self.query_one("#slide-body", SlideBody)
+        await body.update(content)
+        self.query_one("#slide-scroll", VerticalScroll).scroll_home(animate=False)
+        self.call_after_refresh(self._after_layout)
+
+    def _hud_width(self) -> int:
+        return max(24, min(44, self.size.width - 14))
+
+    def _render_hud(self) -> None:
         slide = self.engine.current_slide
         exits = slide.exits
+        previous = self.engine.previous_id
 
-        # Content
-        body = self.query_one("#slide-body", SlideBody)
-        body.update(slide.content)
-
-        # Destination labels
         def label(direction: Direction) -> str:
             target = exits.get(direction)
             if not target:
                 return ""
-            return target.replace("_", " ")
+
+            name = target.replace("_", " ")
+            if len(name) > MAX_LABEL:
+                name = name[: MAX_LABEL - 1] + "…"
+
+            if self.engine.is_visited(target):
+                marker = f"[{TOKYO['green']}]●[/]"
+            else:
+                marker = f"[{TOKYO['fg_gutter']}]○[/]"
+
+            text = f"{marker} [{TOKYO['blue']}]{name}[/]"
+            if target == previous:
+                text = f"[{TOKYO['comment']}]↩[/] {text}"
+            return text
 
         up = label(Direction.UP)
         down = label(Direction.DOWN)
@@ -151,53 +282,61 @@ class ShardApp(App):
         left_arrow = f"[bold {TOKYO['cyan']}]←[/]" if left else f"[{TOKYO['fg_gutter']}]←[/]"
         right_arrow = f"[bold {TOKYO['cyan']}]→[/]" if right else f"[{TOKYO['fg_gutter']}]→[/]"
 
-        up_label = f"[{TOKYO['blue']}]{up}[/]" if up else ""
-        down_label = f"[{TOKYO['blue']}]{down}[/]" if down else ""
-        left_label = f"[{TOKYO['blue']}]{left}[/]" if left else ""
-        right_label = f"[{TOKYO['blue']}]{right}[/]" if right else ""
+        width = self._hud_width()
+        half = width // 2
+        left_width = max(8, half - 2)
+        right_width = max(8, width - half - 1)
 
-        # Spatial layout
-        lines = []
+        left_cell = f"{left_arrow} {left}" if left else left_arrow
+        right_cell = f"{right} {right_arrow}" if right else right_arrow
+        center = f"[{TOKYO['magenta']}]◉[/]"
 
-        # Up
-        if up:
-            lines.append(f"          {up_label}")
-            lines.append(f"            {up_arrow}")
-        else:
+        lines = [
+            _center(up, width) if up else "",
+            _center(up_arrow, width),
+            _rjust(left_cell, left_width) + f" {center} " + _ljust(right_cell, right_width),
+            _center(down_arrow, width),
+            _center(down, width) if down else "",
+        ]
+
+        if not exits:
             lines.append("")
-            lines.append(f"            {up_arrow}")
+            lines.append(
+                _center(
+                    f"[{TOKYO['yellow']}]end of this path · press b to go back[/]",
+                    width,
+                )
+            )
 
-        # Middle
-        center = f"[{TOKYO['magenta']}]●[/]"
-        mid = f"{left_arrow}  {left_label}   {center}   {right_label}  {right_arrow}"
-        lines.append(mid)
+        self.query_one("#hud", NavigationHUD).update("\n".join(lines))
 
-        # Down
-        if down:
-            lines.append(f"            {down_arrow}")
-            lines.append(f"          {down_label}")
-        else:
-            lines.append(f"            {down_arrow}")
-            lines.append("")
-
-        hud = self.query_one("#hud", NavigationHUD)
-        hud.update("\n".join(lines))
-
-        # Status line
-        status = self.query_one("#status", StatusBar)
+    def _render_status(self) -> None:
         depth = len(self.engine.history)
-        exit_count = len(exits)
+        exit_count = len(self.engine.current_slide.exits)
+        previous = self.engine.previous_id
+        narrow = self.size.width < 70
 
-        if exit_count == 0:
-            status_text = f"[{TOKYO['comment']}]end of this path  ·  depth {depth}[/]"
-        else:
-            status_text = f"[{TOKYO['comment']}]{exit_count} path{'s' if exit_count != 1 else ''}  ·  depth {depth}[/]"
+        parts = []
+        if exit_count:
+            parts.append(f"{exit_count} path{'s' if exit_count != 1 else ''}")
+        parts.append(f"depth {depth}")
+        if previous and not narrow:
+            parts.append(f"from {previous.replace('_', ' ')}")
+        if self._overflow:
+            parts.append("PgDn scroll" if narrow else "PageDown to scroll")
 
-        status.update(status_text)
+        self.query_one("#status", StatusBar).update(
+            f"[{TOKYO['comment']}]{'  ·  '.join(parts)}[/]"
+        )
 
     def _try_move(self, direction: Direction) -> None:
+        if self._in_modal():
+            return
         if self.engine.navigate(direction):
             self.render_state()
+
+    def _in_modal(self) -> bool:
+        return len(self.screen_stack) > 1
 
     def action_move_up(self) -> None:
         self._try_move(Direction.UP)
@@ -212,5 +351,27 @@ class ShardApp(App):
         self._try_move(Direction.RIGHT)
 
     def action_go_back(self) -> None:
+        if self._in_modal():
+            return
         if self.engine.back():
             self.render_state()
+
+    def action_restart(self) -> None:
+        if self._in_modal():
+            return
+        self.engine.restart()
+        self.render_state()
+
+    def action_scroll_up(self) -> None:
+        if self._in_modal():
+            return
+        self.query_one("#slide-scroll", VerticalScroll).scroll_page_up()
+
+    def action_scroll_down(self) -> None:
+        if self._in_modal():
+            return
+        self.query_one("#slide-scroll", VerticalScroll).scroll_page_down()
+
+    def action_help(self) -> None:
+        if not self._in_modal():
+            self.push_screen(HelpScreen())

@@ -172,7 +172,7 @@ The author only defines the writing and where the reader can go.
 The author runs:
 
 ```bash
-soul story/
+shard run story/
 ```
 
 The engine loads the document.

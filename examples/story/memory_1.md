@@ -1,7 +1,6 @@
 ---
 id: memory_1
 up: origin
-down: truth
 ---
 
 # Memory Shard: Password
