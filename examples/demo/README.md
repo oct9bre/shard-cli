@@ -67,13 +67,17 @@ The demo world is drawn on a consistent grid, so the `Tab` map shows every
 exit as a real neighbouring room:
 
 ```text
-             moon
-         sky
-         origin ── garden ── stars
-           │          │         │
-         echo ── corridor ── pond ── workshop
-                    │
-                  archive ── forgotten
+               sky ───────── moon
+                │
+             origin ─────── garden ───── stars
+                │              │           │
+   echo ─── corridor ─────── pond ──── workshop
+                │
+             archive ───── forgotten
 ```
+
+The grid is derived from the exits, not drawn by hand: `sky` is above
+`origin` with `moon` to its right, `corridor` is below `origin`, and `echo`
+sits to the left of `corridor`.
 
 Exits are local; the map is derived from them.
