@@ -221,9 +221,13 @@ def render_map(engine: Engine, positions: dict[str, tuple[int, int]]) -> Text:
     pairs: set[tuple[str, str]] = set()
     for nid in visible:
         slide = graph.nodes[nid]
+        x, y = positions[nid]
         for d in DIRECTION_ORDER:
             target = slide.exits.get(d)
-            if target in visible and target != nid:
+            if target not in visible or target == nid or target not in positions:
+                continue
+            dx, dy = DELTA[d]
+            if positions[target] == (x + dx, y + dy):
                 pairs.add(tuple(sorted((nid, target))))
 
     for a, b in sorted(pairs):

@@ -36,14 +36,28 @@ origin
 ├─ down  → corridor
 │          ├─ down  → archive → right → forgotten (dead end)
 │          ├─ left  → echo → right → corridor (loop)
-│          └─ right → workshop
-│                     ├─ up    → pond → right → workshop (loop)
-│                     └─ right → stars → down → workshop (loop)
+│          └─ right → pond
+│                     ├─ up    → garden → left → origin (loop)
+│                     └─ right → workshop
+│                                ├─ left → pond (loop)
+│                                └─ up   → stars → left → garden (loop)
 └─ right → garden
            ├─ left  → origin (loop)
            ├─ down  → pond
            └─ right → stars
 ```
 
-The exact drawing is less important than the idea: exits are local, and the
-engine never computes a global map unless you ask it to with `shard graph`.
+The demo world is drawn on a consistent grid, so the `Tab` map shows every
+exit as a real neighbouring room:
+
+```text
+             moon
+         sky
+         origin ── garden ── stars
+           │          │         │
+         echo ── corridor ── pond ── workshop
+                    │
+                  archive ── forgotten
+```
+
+Exits are local; the map is derived from them.

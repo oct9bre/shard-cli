@@ -65,3 +65,40 @@ def test_render_map_marks_current_visited_and_frontier():
     assert "◆ corridor" in second
     assert "○ workshop" in second
     assert "pond" not in second
+
+
+def test_render_map_only_connects_direction_matching_exits():
+    engine = Engine(make_world())
+    engine.visited.update(engine.graph.nodes)
+    positions = layout_map(engine.graph)
+    lines = render_map(engine, positions).plain.splitlines()
+    row = next(i for i, line in enumerate(lines) if "pond" in line)
+
+    # The conflicting pond placement is adjacent to a room, but none of its
+    # exits points toward that room, so no connector may touch its box.
+    around = "\n".join(lines[max(0, row - 1) : row + 2])
+    assert "├" not in around
+    assert "┤" not in around
+    assert "┬" not in around
+    assert "┴" not in around
+
+
+def test_demo_world_is_grid_consistent():
+    from pathlib import Path
+
+    from shard.core.parser import load_world
+    from shard.tui.map import DELTA
+
+    world = Path(__file__).resolve().parents[1] / "examples/demo"
+    result = load_world(world)
+    assert result.ok
+    graph = SlideGraph(nodes=result.slides, start_node_id="origin")
+    positions = layout_map(graph)
+
+    for nid, slide in graph.nodes.items():
+        x, y = positions[nid]
+        for direction, target in slide.exits.items():
+            dx, dy = DELTA[direction]
+            assert positions[target] == (x + dx, y + dy), (
+                f"{nid}.{direction.value} → {target} does not match the grid"
+            )
