@@ -197,7 +197,7 @@ def load_world(dir_path: Union[str, Path]) -> LoadResult:
 
     if not files:
         result.issues.append(
-            Issue(Severity.WARNING, "no-files", f"no .md files found in '{root}'")
+            Issue(Severity.ERROR, "no-files", f"no .md files found in '{root}'")
         )
         return result
 

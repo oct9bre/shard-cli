@@ -100,3 +100,21 @@ def test_no_soul_option_keeps_the_markdown_body():
             assert app.query_one("#slide-body").__class__.__name__ == "SlideBody"
 
     asyncio.run(run())
+
+
+def test_strip_soul_directives_for_fallback():
+    from shard.tui.soul import strip_directives
+
+    raw = "::: fade duration=1.4\nThe path ends in white dust.\n:::\n\nAfter.\n"
+    plain = strip_directives(raw)
+
+    assert ":::" not in plain
+    assert "The path ends in white dust." in plain
+    assert "After." in plain
+
+
+def test_strip_soul_directives_ignores_code_fences():
+    from shard.tui.soul import strip_directives
+
+    raw = "```text\n::: fade\n```\n"
+    assert "::: fade" in strip_directives(raw)

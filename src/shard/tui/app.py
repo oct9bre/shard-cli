@@ -28,6 +28,7 @@ from .soul import (
     SoulStage,
     parse_markdown,
     play_document,
+    strip_directives,
 )
 from .theme import (
     BG,
@@ -579,7 +580,7 @@ class ShardApp(App):
         body = self.query_one("#slide-body")
         if not isinstance(body, SlideBody):
             return
-        await body.update(content)
+        await body.update(strip_directives(content))
         self.query_one("#slide-scroll", VerticalScroll).scroll_home(animate=False)
         self.call_after_refresh(self._after_layout)
 

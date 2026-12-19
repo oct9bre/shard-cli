@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -5,12 +6,36 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from . import __version__
 from .core.graph import Engine, SlideGraph, format_tree, validate_graph
 from .core.models import Issue, Severity
 from .core.parser import load_world
 
-app = typer.Typer(name="shard", help="Shard — Non-Linear Document Engine")
+app = typer.Typer(
+    name="shard",
+    help="Shard — a terminal engine for non-linear, explorable documents",
+)
 console = Console()
+err_console = Console(stderr=True)
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"shard {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    version: bool = typer.Option(
+        None,
+        "--version",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show the version and exit.",
+    ),
+) -> None:
+    """Explore non-linear Markdown worlds in the terminal."""
 
 SEVERITY_ORDER = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2}
 SEVERITY_STYLE = {
@@ -82,7 +107,7 @@ def _analyze(path: Path, start: Optional[str]) -> Tuple[Optional[SlideGraph], Li
     return graph, issues
 
 
-def _print_issues(issues: List[Issue]) -> None:
+def _print_issues(issues: List[Issue], out: Console = console) -> None:
     if not issues:
         return
 
@@ -112,7 +137,7 @@ def _print_issues(issues: List[Issue]) -> None:
             issue.source or "",
         )
 
-    console.print(table)
+    out.print(table)
 
 
 def _split_issues(issues: List[Issue]) -> Tuple[List[Issue], List[Issue], List[Issue]]:
@@ -120,11 +145,6 @@ def _split_issues(issues: List[Issue]) -> Tuple[List[Issue], List[Issue], List[I
     warnings = [issue for issue in issues if issue.severity == Severity.WARNING]
     infos = [issue for issue in issues if issue.severity == Severity.INFO]
     return errors, warnings, infos
-
-
-@app.command()
-def hi(user: str = "World"):
-    print(f"Hello {user}!")
 
 
 @app.command()
@@ -142,7 +162,7 @@ def check(
 ):
     """Validate a world: slide IDs, exits, start node, and reachability."""
     if not path.exists() or not path.is_dir():
-        console.print(f"[bold red]Error:[/] '{path}' is not a valid directory.")
+        err_console.print(f"[bold red]Error:[/] '{path}' is not a valid directory.")
         raise typer.Exit(code=1)
 
     graph, issues = _analyze(path, start)
@@ -151,7 +171,7 @@ def check(
     _print_issues(issues)
 
     if graph is None or errors:
-        console.print(
+        err_console.print(
             f"\n[bold red]Invalid world:[/] "
             f"{len(errors)} error(s), {len(warnings)} warning(s)."
         )
@@ -183,15 +203,15 @@ def graph(
 ):
     """Print the world's navigation graph from the starting slide."""
     if not path.exists() or not path.is_dir():
-        console.print(f"[bold red]Error:[/] '{path}' is not a valid directory.")
+        err_console.print(f"[bold red]Error:[/] '{path}' is not a valid directory.")
         raise typer.Exit(code=1)
 
     world, issues = _analyze(path, start)
     errors, warnings, _ = _split_issues(issues)
 
     if world is None or errors:
-        _print_issues(errors)
-        console.print(
+        _print_issues(errors, err_console)
+        err_console.print(
             f"\n[bold red]Cannot draw the graph:[/] {len(errors)} error(s)."
         )
         raise typer.Exit(code=1)
@@ -199,7 +219,7 @@ def graph(
     console.print(format_tree(world), markup=False, highlight=False)
 
     if warnings:
-        console.print(
+        err_console.print(
             f"\n[dim]{len(warnings)} warning(s) — "
             f"run 'shard check {path}' for details.[/]"
         )
@@ -221,10 +241,12 @@ def new(
     """Create a starter world with two linked slides."""
     if path.exists():
         if not path.is_dir():
-            console.print(f"[bold red]Error:[/] '{path}' exists and is not a directory.")
+            err_console.print(
+                f"[bold red]Error:[/] '{path}' exists and is not a directory."
+            )
             raise typer.Exit(code=1)
         if any(path.iterdir()) and not force:
-            console.print(
+            err_console.print(
                 f"[bold red]Error:[/] '{path}' is not empty. "
                 "Use --force to write anyway."
             )
@@ -233,7 +255,7 @@ def new(
     try:
         path.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        console.print(f"[bold red]Error:[/] could not create '{path}': {exc}")
+        err_console.print(f"[bold red]Error:[/] could not create '{path}': {exc}")
         raise typer.Exit(code=1) from exc
 
     for name, content in (("origin.md", ORIGIN_TEMPLATE), ("next.md", NEXT_TEMPLATE)):
@@ -269,14 +291,14 @@ def run(
 ):
     """Explore a directory of shards interactively."""
     if not path.exists() or not path.is_dir():
-        typer.echo(f"Error: Path '{path}' is not a valid directory.")
+        typer.echo(f"Error: Path '{path}' is not a valid directory.", err=True)
         raise typer.Exit(code=1)
 
     graph, issues = _analyze(path, start)
     errors, warnings, _ = _split_issues(issues)
 
     if graph is None or errors:
-        _print_issues(errors)
+        _print_issues(errors, err_console)
         typer.echo(
             f"\nCannot start: {len(errors)} error(s) found. Run 'shard check {path}' for details.",
             err=True,
@@ -284,7 +306,14 @@ def run(
         raise typer.Exit(code=1)
 
     if warnings:
-        typer.echo(f"Warning: {len(warnings)} issue(s) found. Run 'shard check {path}' for details.")
+        typer.echo(
+            f"Warning: {len(warnings)} issue(s) found. Run 'shard check {path}' for details.",
+            err=True,
+        )
+
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        typer.echo("Error: 'shard run' requires an interactive terminal.", err=True)
+        raise typer.Exit(code=1)
 
     # Imported lazily so `check` works without the TUI dependencies installed.
     from .tui.app import ShardApp

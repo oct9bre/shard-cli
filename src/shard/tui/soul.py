@@ -50,6 +50,35 @@ except Exception:  # pragma: no cover - exercised only when Soul is absent
     BlinkEffect = PauseEffect = TypeWriterEffect = _MissingEffect  # type: ignore[assignment]
 
 
+def strip_directives(markdown: str) -> str:
+    """Remove Soul directive fences for the plain Markdown fallback.
+
+    The prose inside each fence is kept. Code fences are left untouched.
+    """
+    lines = markdown.splitlines()
+    output: list[str] = []
+    in_code = False
+    in_directive = False
+    for line in lines:
+        stripped = line.strip()
+        is_code_fence = stripped.startswith("```") or stripped.startswith("~~~")
+        if is_code_fence:
+            in_code = not in_code
+            output.append(line)
+            continue
+        if not in_code:
+            if not in_directive and stripped.startswith(":::") and stripped != ":::":
+                in_directive = True
+                continue
+            if in_directive and stripped == ":::":
+                in_directive = False
+                continue
+            if stripped == ":::":
+                continue
+        output.append(line)
+    return "\n".join(output)
+
+
 PLAYBACK_SPEED = 1.6
 
 if SOUL_AVAILABLE:

@@ -99,3 +99,12 @@ def test_load_world_missing_directory(tmp_path: Path):
     result = load_world(tmp_path / "nope")
     assert result.slides == {}
     assert any(issue.code == "bad-path" for issue in result.errors)
+
+
+def test_load_world_empty_directory_is_an_error(tmp_path: Path):
+    result = load_world(tmp_path)
+    assert result.slides == {}
+    assert any(
+        issue.code == "no-files" and issue.severity == Severity.ERROR
+        for issue in result.errors
+    )
