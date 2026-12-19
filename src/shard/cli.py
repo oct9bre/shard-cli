@@ -261,6 +261,11 @@ def run(
         "-s",
         help="ID of starting slide node (defaults to 'origin')",
     ),
+    soul: bool = typer.Option(
+        True,
+        "--soul/--no-soul",
+        help="Animate slides with Soul when it is available",
+    ),
 ):
     """Explore a directory of shards interactively."""
     if not path.exists() or not path.is_dir():
@@ -285,7 +290,11 @@ def run(
     from .tui.app import ShardApp
 
     engine = Engine(graph=graph)
-    tui_app = ShardApp(engine=engine, world_name=path.resolve().name)
+    tui_app = ShardApp(
+        engine=engine,
+        world_name=path.resolve().name,
+        soul=soul,
+    )
     tui_app.run()
 
 

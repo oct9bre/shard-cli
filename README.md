@@ -44,9 +44,28 @@ markers and restart.
 | `b` / `Backspace` | Return to the previous slide |
 | `PageUp` / `PageDown` | Scroll a long slide |
 | `Tab` | Open the map of discovered rooms |
+| `space` | Skip Soul playback |
+| `s` | Replay this slide |
 | `r` | Restart at the beginning |
 | `?` | Show help |
 | `q` | Quit |
+
+## Soul playback
+
+When `soul-cli` is importable, Shard plays each slide through Soul instead
+of printing it fully formed. Text arrives with Soul's default typewriter, and
+`:::` directives add pacing and atmosphere:
+
+```md
+::: fade duration=1.4
+The path ends in white dust.
+:::
+```
+
+`examples/demo` uses `fade`, `echo`, `reveal` and `sweep`. A visited room
+renders instantly; `space` skips the current playback and `s` replays it.
+Pass `--no-soul` to `shard run` to keep the plain Markdown body, and Shard
+falls back to that body automatically when `soul-cli` is not installed.
 
 ## Validate a world
 

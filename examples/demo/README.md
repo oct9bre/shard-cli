@@ -22,9 +22,25 @@ part of the world.
 | Visited markers (`●` / `○`) | The Corridor after visiting a few rooms |
 | Return marker (`↩`) | Anywhere after moving |
 | Help overlay | press `?` |
+| Skip / replay Soul playback | `space` / `s` |
 | Restart at the beginning | press `r` |
 | Validation | `shard check examples/demo` |
 | Graph view | `shard graph examples/demo` |
+
+## Soul playback
+
+With `soul-cli` installed, slides play through Soul. The demo exercises four
+directives:
+
+| Slide | Directive |
+| --- | --- |
+| The Pond (`pond`) | `reveal` with a `~` mask |
+| The Stars (`stars`) | `sweep` in warm gold |
+| The Moon (`moon`) | `fade` |
+| The Echo (`echo`) | `echo` repeats a line, then lets it fade |
+
+Visited rooms render instantly; use `space` to skip and `s` to replay. Run
+`shard run --no-soul examples/demo` for plain Markdown.
 
 ## Map
 

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import threading
+import time
+
+from rich.console import Console
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -12,6 +16,19 @@ from textual.widgets import Markdown, Static
 from ..core.graph import Engine
 from ..core.models import Direction
 from .map import layout_map, render_map
+from .soul import (
+    PLAYBACK_SPEED,
+    SOUL_AVAILABLE,
+    SHARD_SOUL_THEME,
+    CancelledClock,
+    MarkupError,
+    PlaybackCancelled,
+    RenderContext,
+    SoulOutput,
+    SoulStage,
+    parse_markdown,
+    play_document,
+)
 from .theme import (
     BG,
     BG_SOFT,
@@ -156,8 +173,19 @@ class HelpScreen(ModalScreen):
             yield Static(self._help_text(), id="help-text")
 
     def _help_text(self) -> Text:
-        t = Text()
+        sections = []
         for section, rows in self.HELP:
+            rows = list(rows)
+            if section == "Reading" and getattr(self.app, "use_soul", False):
+                rows.extend(
+                    [
+                        ("space", "skip the playback"),
+                        ("s", "replay this slide"),
+                    ]
+                )
+            sections.append((section, rows))
+        t = Text()
+        for section, rows in sections:
             if t.plain:
                 t.append("\n")
             t.append(section + "\n", style=f"bold {CYAN}")
@@ -279,6 +307,10 @@ class ShardApp(App):
         padding: 0 2 2 2;
         height: auto;
         color: {INK};
+    }}
+
+    .soul-stage {{
+        text-wrap: nowrap;
     }}
 
     #slide-body MarkdownH1 {{
@@ -453,19 +485,36 @@ class ShardApp(App):
         Binding("pagedown", "scroll_down", "Scroll down", show=False),
         Binding("b,backspace", "go_back", "Back"),
         Binding("r", "restart", "Restart"),
+        Binding("space", "skip", "Skip", show=False, priority=True),
+        Binding("s", "replay", "Replay", show=False, priority=True),
         Binding("tab", "map", "Map", show=False, priority=True),
         Binding("question_mark", "help", "Help"),
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, engine: Engine, world_name: str = "world"):
+    def __init__(
+        self,
+        engine: Engine,
+        world_name: str = "world",
+        *,
+        soul: bool | None = None,
+    ):
         super().__init__()
         self.engine = engine
         self.world_name = world_name
+        self.use_soul = SOUL_AVAILABLE if soul is None else bool(soul and SOUL_AVAILABLE)
         self.title = "shard"
         self.sub_title = world_name
         self._overflow = False
         self._map_positions = layout_map(engine.graph)
+        self._generation = 0
+        self._cancel = threading.Event()
+        self._playing = False
+        self._played: set[str] = set()
+        self._ui_ready = False
+        self._last_size: tuple[int, int] | None = None
+        self._last_follow = 0.0
+        self._soul_error: str | None = None
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="topbar"):
@@ -473,7 +522,10 @@ class ShardApp(App):
             yield Static(id="trail")
         yield Static(id="rule-top")
         with VerticalScroll(id="slide-scroll"):
-            yield SlideBody(id="slide-body")
+            if self.use_soul:
+                yield SoulStage(id="slide-body", classes="soul-stage")
+            else:
+                yield SlideBody(id="slide-body")
         yield Static(id="rule-bottom")
         yield Static(id="compass")
         with Horizontal(id="status"):
@@ -483,7 +535,16 @@ class ShardApp(App):
     def on_mount(self) -> None:
         self.render_state()
 
+    def on_unmount(self) -> None:
+        self._cancel_playback()
+
     def on_resize(self) -> None:
+        if self.use_soul and self._ui_ready:
+            size = (self.size.width, self.size.height)
+            if size != self._last_size:
+                self._last_size = size
+                self._cancel_playback()
+                self._play_slide(instant=True)
         self.render_chrome()
         self.call_after_refresh(self._after_layout)
 
@@ -495,7 +556,13 @@ class ShardApp(App):
     # ---- rendering
 
     def render_state(self) -> None:
+        if not self._ui_ready:
+            self._ui_ready = True
+            self._last_size = (self.size.width, self.size.height)
         self.render_chrome()
+        if self.use_soul:
+            self._start_current_slide()
+            return
         self.run_worker(
             self._update_content(self.engine.current_slide.content),
             group="slide-content",
@@ -509,10 +576,146 @@ class ShardApp(App):
         self._render_status()
 
     async def _update_content(self, content: str) -> None:
-        body = self.query_one("#slide-body", SlideBody)
+        body = self.query_one("#slide-body")
+        if not isinstance(body, SlideBody):
+            return
         await body.update(content)
         self.query_one("#slide-scroll", VerticalScroll).scroll_home(animate=False)
         self.call_after_refresh(self._after_layout)
+
+    # ---- Soul playback
+
+    @property
+    def generation(self) -> int:
+        return self._generation
+
+    @property
+    def playing(self) -> bool:
+        return self._playing
+
+    def _cancel_playback(self) -> None:
+        self._cancel.set()
+        self._generation += 1
+        self._cancel = threading.Event()
+        self._playing = False
+
+    def _warn(self, message: str) -> None:
+        self._soul_error = message
+
+    def show_output(self, stage: SoulStage, screen: Text, generation: int) -> None:
+        """Paint an output frame only if its playback is still the current one."""
+        if generation != self._generation:
+            return
+        stage.show(screen, self._playing)
+
+    def _start_current_slide(self) -> None:
+        slide_id = self.engine.active_id
+        instant = slide_id in self._played
+        self._played.add(slide_id)
+        self._play_slide(instant=instant)
+
+    def _play_slide(self, *, instant: bool) -> None:
+        self._cancel_playback()
+        generation = self._generation
+        stage = self.query_one("#slide-body", SoulStage)
+        console = Console(
+            width=stage.content_width,
+            force_terminal=False,
+            color_system="truecolor",
+            theme=SHARD_SOUL_THEME.rich_theme(),
+            highlight=False,
+        )
+        content = self.engine.current_slide.content
+        try:
+            document = parse_markdown(content)
+        except MarkupError as exc:
+            message = Text(f"Soul could not read this slide.\n\n{exc}\n\n", style=YELLOW)
+            message.append(content, style=INK)
+            stage.show(message)
+            self._playing = False
+            self._render_status()
+            return
+
+        output = SoulOutput(self, stage, console, generation)
+        context = RenderContext(
+            output=output,
+            theme=SHARD_SOUL_THEME,
+            clock=CancelledClock(self._cancel),
+            instant=instant,
+            speed=PLAYBACK_SPEED,
+            fps=30,
+            warn=self._warn,
+        )
+
+        if instant:
+            play_document(document, context)
+            self._playing = False
+            self._render_status()
+            self.call_after_refresh(self._scroll_home)
+            self.call_after_refresh(self._after_layout)
+            return
+
+        self._playing = True
+        self._render_status()
+        self.run_worker(
+            lambda: self._run_playback(document, context, generation),
+            thread=True,
+            group="soul-playback",
+            exclusive=True,
+        )
+
+    def _run_playback(self, document, context, generation: int) -> None:
+        try:
+            play_document(document, context)
+        except PlaybackCancelled:
+            return
+        except Exception as exc:  # never let a bad effect kill the app
+            try:
+                self.call_from_thread(self._playback_failed, str(exc))
+            except Exception:
+                pass
+            return
+        if generation == self._generation:
+            try:
+                self.call_from_thread(self._finish_playback, generation)
+            except Exception:
+                pass
+
+    def _playback_failed(self, message: str) -> None:
+        self._soul_error = message
+        self._playing = False
+        self._render_status()
+
+    def _finish_playback(self, generation: int) -> None:
+        if generation != self._generation:
+            return
+        self._playing = False
+        self._render_status()
+        self.call_after_refresh(self._after_layout)
+
+    def follow_output(self) -> None:
+        now = time.monotonic()
+        if now - self._last_follow < 0.08:
+            return
+        self._last_follow = now
+        self.call_after_refresh(self._scroll_end)
+
+    def _scroll_end(self) -> None:
+        try:
+            self.query_one("#slide-scroll", VerticalScroll).scroll_end(animate=False)
+        except Exception:
+            pass
+
+    def _scroll_home(self) -> None:
+        try:
+            self.query_one("#slide-scroll", VerticalScroll).scroll_home(animate=False)
+        except Exception:
+            pass
+
+    def _settle(self) -> None:
+        if self._playing:
+            self._cancel_playback()
+            self._play_slide(instant=True)
 
     def _render_brand(self) -> None:
         t = Text()
@@ -543,10 +746,14 @@ class ShardApp(App):
         self.query_one("#compass", Static).update(compass(self.engine))
 
     def _render_status(self) -> None:
-        keys = Text()
-        for i, (key, label) in enumerate(
+        pairs = []
+        if self.use_soul:
+            pairs.append(("space", "skip") if self._playing else ("s", "replay"))
+        pairs.extend(
             [("b", "back"), ("r", "restart"), ("tab", "map"), ("?", "help"), ("q", "quit")]
-        ):
+        )
+        keys = Text()
+        for i, (key, label) in enumerate(pairs):
             if i:
                 keys.append("   ")
             keys.append(key, style=INK)
@@ -560,6 +767,12 @@ class ShardApp(App):
         stats.append(f"step {depth}", style=MUTED)
         stats.append("  ·  ", style=GHOST)
         stats.append(f"{seen}/{total} visited", style=MUTED)
+        if self._playing:
+            stats.append("  ·  ", style=GHOST)
+            stats.append("soul playing", style=YELLOW)
+        if self._soul_error:
+            stats.append("  ·  ", style=GHOST)
+            stats.append("soul error", style=YELLOW)
         if not self.engine.current_slide.exits:
             stats.append("  ·  ", style=GHOST)
             stats.append("end of the path", style=YELLOW)
@@ -573,9 +786,26 @@ class ShardApp(App):
     def _in_modal(self) -> bool:
         return len(self.screen_stack) > 1
 
+    def action_skip(self) -> None:
+        if self._in_modal() or not self._playing:
+            return
+        self._cancel_playback()
+        self._play_slide(instant=True)
+
+    def action_replay(self) -> None:
+        if self._in_modal() or not self.use_soul:
+            return
+        self._cancel_playback()
+        self._played.discard(self.engine.active_id)
+        self._play_slide(instant=False)
+
     def _try_move(self, direction: Direction) -> None:
         if self._in_modal():
             return
+        if self.use_soul:
+            if self.engine.current_slide.get_exit(direction) is None:
+                return
+            self._cancel_playback()
         if self.engine.navigate(direction):
             self.render_state()
 
@@ -592,36 +822,47 @@ class ShardApp(App):
         self._try_move(Direction.RIGHT)
 
     def action_go_back(self) -> None:
-        if self._in_modal():
+        if self._in_modal() or not self.engine.history:
             return
-        if self.engine.back():
-            self.render_state()
+        if self.use_soul:
+            self._cancel_playback()
+        self.engine.back()
+        self.render_state()
 
     def action_restart(self) -> None:
         if self._in_modal():
             return
+        if self.use_soul:
+            self._cancel_playback()
+            self._played.clear()
         self.engine.restart()
         self.render_state()
 
     def action_scroll_up(self) -> None:
         if self._in_modal():
             return
+        if self._playing:
+            self.action_skip()
         self.query_one("#slide-scroll", VerticalScroll).scroll_page_up()
 
     def action_scroll_down(self) -> None:
         if self._in_modal():
             return
+        if self._playing:
+            self.action_skip()
         self.query_one("#slide-scroll", VerticalScroll).scroll_page_down()
 
     def action_help(self) -> None:
-        if not self._in_modal():
-            self.push_screen(HelpScreen())
+        if self._in_modal():
+            return
+        self._settle()
+        self.push_screen(HelpScreen())
 
     def action_map(self) -> None:
         if isinstance(self.screen, MapScreen):
             self.pop_screen()
             return
-        if not self._in_modal():
-            self.push_screen(
-                MapScreen(self.engine, self.world_name, self._map_positions)
-            )
+        if self._in_modal():
+            return
+        self._settle()
+        self.push_screen(MapScreen(self.engine, self.world_name, self._map_positions))
