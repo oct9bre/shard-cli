@@ -12,8 +12,16 @@ from shard.tui.soul import SOUL_AVAILABLE
 def make_engine() -> Engine:
     graph = SlideGraph(
         nodes={
-            "origin": Slide("origin", "# Start\n\nGo down.", {D.DOWN: "next"}),
-            "next": Slide("next", "# Next\n\nBack up.", {D.UP: "origin"}),
+            "origin": Slide(
+                "origin",
+                "# Start\n\nGo down.\n\n::: fade duration=5\nSlow opening.\n:::\n",
+                {D.DOWN: "next"},
+            ),
+            "next": Slide(
+                "next",
+                "# Next\n\nBack up.\n\n::: fade duration=5\nSlow arrival.\n:::\n",
+                {D.UP: "origin"},
+            ),
         },
         start_node_id="origin",
     )

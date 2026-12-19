@@ -18,8 +18,8 @@ from ..core.models import Direction
 from .map import layout_map, render_map
 from .soul import (
     PLAYBACK_SPEED,
-    SOUL_AVAILABLE,
     SHARD_SOUL_THEME,
+    SOUL_AVAILABLE,
     CancelledClock,
     MarkupError,
     PlaybackCancelled,
@@ -150,7 +150,10 @@ class SlideBody(Markdown):
 
 
 class HelpScreen(ModalScreen):
-    BINDINGS = [Binding("escape,question_mark,q", "dismiss", "Close")]
+    BINDINGS = [
+        Binding("escape,question_mark,q", "dismiss", "Close"),
+        Binding("ctrl+c", "app.quit", "Quit", show=False, priority=True),
+    ]
 
     HELP = [
         ("Movement", [
@@ -208,7 +211,10 @@ class HelpScreen(ModalScreen):
 
 
 class MapScreen(ModalScreen):
-    BINDINGS = [Binding("escape,tab,q", "dismiss", "Close")]
+    BINDINGS = [
+        Binding("escape,tab,q", "dismiss", "Close"),
+        Binding("ctrl+c", "app.quit", "Quit", show=False, priority=True),
+    ]
 
     def __init__(self, engine: Engine, world_name: str, positions):
         super().__init__()
@@ -491,6 +497,7 @@ class ShardApp(App):
         Binding("tab", "map", "Map", show=False, priority=True),
         Binding("question_mark", "help", "Help"),
         Binding("q", "quit", "Quit"),
+        Binding("ctrl+c", "quit", "Quit", show=False, priority=True),
     ]
 
     def __init__(

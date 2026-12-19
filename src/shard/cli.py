@@ -1,6 +1,7 @@
+import os
 import sys
+import tempfile
 from pathlib import Path
-from typing import List, Optional, Tuple
 
 import typer
 from rich.console import Console
@@ -80,7 +81,67 @@ Each Markdown file is a slide. Each slide can have up to four exits: `up`,
 """
 
 
-def _analyze(path: Path, start: Optional[str]) -> Tuple[Optional[SlideGraph], List[Issue]]:
+def _restore_file(target: Path, original: bytes) -> None:
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".restore", dir=target.parent
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(original)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _write_files_atomically(
+    directory: Path, files: tuple[tuple[str, str], ...]
+) -> None:
+    """Stage every file, then replace targets; restore prior files on error."""
+    staged: list[tuple[Path, Path]] = []
+    originals: dict[Path, bytes | None] = {}
+    try:
+        for name, content in files:
+            target = directory / name
+            originals[target] = target.read_bytes() if target.exists() else None
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{name}.", suffix=".tmp", dir=directory
+            )
+            tmp_path = Path(tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(content)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+            staged.append((tmp_path, target))
+
+        replaced: list[Path] = []
+        try:
+            for tmp_path, target in staged:
+                os.replace(tmp_path, target)
+                replaced.append(target)
+        except OSError:
+            for target in reversed(replaced):
+                original = originals[target]
+                try:
+                    if original is None:
+                        target.unlink(missing_ok=True)
+                    else:
+                        _restore_file(target, original)
+                except OSError:
+                    pass
+            raise
+    finally:
+        for tmp_path, _ in staged:
+            tmp_path.unlink(missing_ok=True)
+
+
+def _analyze(path: Path, start: str | None) -> tuple[SlideGraph | None, list[Issue]]:
     """Load a world and validate its graph. Returns (graph, issues)."""
     result = load_world(path)
     issues = list(result.issues)
@@ -107,7 +168,7 @@ def _analyze(path: Path, start: Optional[str]) -> Tuple[Optional[SlideGraph], Li
     return graph, issues
 
 
-def _print_issues(issues: List[Issue], out: Console = console) -> None:
+def _print_issues(issues: list[Issue], out: Console = console) -> None:
     if not issues:
         return
 
@@ -140,7 +201,7 @@ def _print_issues(issues: List[Issue], out: Console = console) -> None:
     out.print(table)
 
 
-def _split_issues(issues: List[Issue]) -> Tuple[List[Issue], List[Issue], List[Issue]]:
+def _split_issues(issues: list[Issue]) -> tuple[list[Issue], list[Issue], list[Issue]]:
     errors = [issue for issue in issues if issue.severity == Severity.ERROR]
     warnings = [issue for issue in issues if issue.severity == Severity.WARNING]
     infos = [issue for issue in issues if issue.severity == Severity.INFO]
@@ -153,7 +214,7 @@ def check(
         Path("."),
         help="Path to the directory containing the shard world",
     ),
-    start: Optional[str] = typer.Option(
+    start: str | None = typer.Option(
         None,
         "--start",
         "-s",
@@ -168,7 +229,7 @@ def check(
     graph, issues = _analyze(path, start)
     errors, warnings, infos = _split_issues(issues)
 
-    _print_issues(issues)
+    _print_issues(issues, err_console)
 
     if graph is None or errors:
         err_console.print(
@@ -194,7 +255,7 @@ def graph(
         Path("."),
         help="Path to the directory containing the shard world",
     ),
-    start: Optional[str] = typer.Option(
+    start: str | None = typer.Option(
         None,
         "--start",
         "-s",
@@ -258,10 +319,19 @@ def new(
         err_console.print(f"[bold red]Error:[/] could not create '{path}': {exc}")
         raise typer.Exit(code=1) from exc
 
-    for name, content in (("origin.md", ORIGIN_TEMPLATE), ("next.md", NEXT_TEMPLATE)):
-        target = path / name
-        target.write_text(content, encoding="utf-8")
-        console.print(f"[green]created[/] {target}")
+    try:
+        _write_files_atomically(
+            path,
+            (("origin.md", ORIGIN_TEMPLATE), ("next.md", NEXT_TEMPLATE)),
+        )
+    except OSError as exc:
+        err_console.print(
+            f"[bold red]Error:[/] could not write starter slides in '{path}': {exc}"
+        )
+        raise typer.Exit(code=1) from exc
+
+    for name in ("origin.md", "next.md"):
+        console.print(f"[green]created[/] {path / name}")
 
     console.print(
         f"\nNext steps:\n"
@@ -277,7 +347,7 @@ def run(
         Path("."),
         help="Path to directory containing slide shards",
     ),
-    start: Optional[str] = typer.Option(
+    start: str | None = typer.Option(
         None,
         "--start",
         "-s",

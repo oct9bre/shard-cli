@@ -61,7 +61,7 @@ def strip_directives(markdown: str) -> str:
     in_directive = False
     for line in lines:
         stripped = line.strip()
-        is_code_fence = stripped.startswith("```") or stripped.startswith("~~~")
+        is_code_fence = stripped.startswith(("```", "~~~"))
         if is_code_fence:
             in_code = not in_code
             output.append(line)
@@ -298,7 +298,7 @@ class SoulOutput:
     def __init__(
         self,
         app,
-        stage: "SoulStage",
+        stage: SoulStage,
         console: Console,
         generation: int,
     ) -> None:

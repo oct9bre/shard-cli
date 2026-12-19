@@ -1,6 +1,5 @@
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
 
 from .models import Direction, Issue, Severity, Slide
 
@@ -9,15 +8,15 @@ DIRECTION_ORDER = (Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT
 
 @dataclass
 class SlideGraph:
-    nodes: Dict[str, Slide] = field(default_factory=dict)
-    start_node_id: Optional[str] = None
+    nodes: dict[str, Slide] = field(default_factory=dict)
+    start_node_id: str | None = None
 
     def __post_init__(self):
         if self.nodes and not self.start_node_id:
             # Fallback to 'origin' if present, otherwise pick the first loaded node
             self.start_node_id = "origin" if "origin" in self.nodes else next(iter(self.nodes))
 
-    def get_slide(self, slide_id: str) -> Optional[Slide]:
+    def get_slide(self, slide_id: str) -> Slide | None:
         return self.nodes.get(slide_id)
 
 
@@ -28,7 +27,7 @@ class Engine:
             raise ValueError("Graph must contain a valid starting slide ID.")
 
         self.active_id: str = graph.start_node_id
-        self.history: List[str] = []
+        self.history: list[str] = []
         self.visited: set[str] = {self.active_id}
 
     @property
@@ -36,7 +35,7 @@ class Engine:
         return self.graph.nodes[self.active_id]
 
     @property
-    def previous_id(self) -> Optional[str]:
+    def previous_id(self) -> str | None:
         """The slide the reader came from, if any."""
         return self.history[-1] if self.history else None
 
@@ -67,9 +66,9 @@ class Engine:
         self.visited = {self.active_id}
 
 
-def validate_graph(graph: SlideGraph) -> List[Issue]:
+def validate_graph(graph: SlideGraph) -> list[Issue]:
     """Check the loaded graph for broken links and unreachable slides."""
-    issues: List[Issue] = []
+    issues: list[Issue] = []
 
     if not graph.nodes:
         issues.append(Issue(Severity.ERROR, "no-slides", "the document has no slides"))

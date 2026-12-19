@@ -1,7 +1,6 @@
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
 
 import yaml
 
@@ -43,15 +42,15 @@ IGNORED_FILES = {
 class LoadResult:
     """Slides loaded from a directory, plus every problem found on the way."""
 
-    slides: Dict[str, Slide] = field(default_factory=dict)
-    issues: List[Issue] = field(default_factory=list)
+    slides: dict[str, Slide] = field(default_factory=dict)
+    issues: list[Issue] = field(default_factory=list)
 
     @property
-    def errors(self) -> List[Issue]:
+    def errors(self) -> list[Issue]:
         return [issue for issue in self.issues if issue.severity == Severity.ERROR]
 
     @property
-    def warnings(self) -> List[Issue]:
+    def warnings(self) -> list[Issue]:
         return [issue for issue in self.issues if issue.severity == Severity.WARNING]
 
     @property
@@ -59,7 +58,7 @@ class LoadResult:
         return not self.errors
 
 
-def split_frontmatter(raw_text: str) -> Optional[Tuple[str, str]]:
+def split_frontmatter(raw_text: str) -> tuple[str, str] | None:
     """Split a file into (yaml_header, body), or None when it has no frontmatter."""
     normalized = raw_text.replace("\r\n", "\n").replace("\r", "\n")
     match = FRONTMATTER_RE.match(normalized)
@@ -73,10 +72,10 @@ def split_frontmatter(raw_text: str) -> Optional[Tuple[str, str]]:
 def parse_slide(
     raw_text: str,
     fallback_id: str,
-    source: Optional[str] = None,
-) -> Tuple[Optional[Slide], List[Issue]]:
+    source: str | None = None,
+) -> tuple[Slide | None, list[Issue]]:
     """Parse one Markdown file into a Slide, reporting any problems found."""
-    issues: List[Issue] = []
+    issues: list[Issue] = []
     split = split_frontmatter(raw_text)
 
     if split is None:
@@ -126,7 +125,7 @@ def parse_slide(
         return None, issues
     slide_id = slide_id.strip()
 
-    exits: Dict[Direction, str] = {}
+    exits: dict[Direction, str] = {}
     for direction in Direction:
         value = meta.get(direction.value)
         if value is None:
@@ -172,13 +171,13 @@ def parse_slide(
     return Slide(id=slide_id, content=body, exits=exits), issues
 
 
-def parse_slide_content(raw_text: str, fallback_id: str) -> Optional[Slide]:
+def parse_slide_content(raw_text: str, fallback_id: str) -> Slide | None:
     """Compatibility helper: parse a slide and drop any reported issues."""
     slide, _ = parse_slide(raw_text, fallback_id)
     return slide
 
 
-def load_world(dir_path: Union[str, Path]) -> LoadResult:
+def load_world(dir_path: str | Path) -> LoadResult:
     """Load every slide in a directory tree, collecting issues as we go."""
     root = Path(dir_path)
     result = LoadResult()
@@ -201,7 +200,7 @@ def load_world(dir_path: Union[str, Path]) -> LoadResult:
         )
         return result
 
-    sources: Dict[str, str] = {}
+    sources: dict[str, str] = {}
 
     for md_file in files:
         relative = str(md_file.relative_to(root))
@@ -243,7 +242,7 @@ def load_world(dir_path: Union[str, Path]) -> LoadResult:
     return result
 
 
-def load_slides_from_directory(dir_path: Union[str, Path]) -> Dict[str, Slide]:
+def load_slides_from_directory(dir_path: str | Path) -> dict[str, Slide]:
     """Compatibility helper: load slides and drop any reported issues."""
     return load_world(dir_path).slides
 

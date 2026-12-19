@@ -1,6 +1,5 @@
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, Optional
 
 
 class Direction(str, Enum):
@@ -23,7 +22,7 @@ class Issue:
     severity: Severity
     code: str
     message: str
-    source: Optional[str] = None
+    source: str | None = None
 
     def __str__(self) -> str:
         location = f" ({self.source})" if self.source else ""
@@ -34,7 +33,7 @@ class Issue:
 class Slide:
     id: str
     content: str
-    exits: Dict[Direction, str] = field(default_factory=dict)
+    exits: dict[Direction, str] = field(default_factory=dict)
 
-    def get_exit(self, direction: Direction) -> Optional[str]:
+    def get_exit(self, direction: Direction) -> str | None:
         return self.exits.get(direction)
