@@ -285,7 +285,7 @@ def run(
     from .tui.app import ShardApp
 
     engine = Engine(graph=graph)
-    tui_app = ShardApp(engine=engine)
+    tui_app = ShardApp(engine=engine, world_name=path.resolve().name)
     tui_app.run()
 
 

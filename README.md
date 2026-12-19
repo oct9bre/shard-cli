@@ -43,6 +43,7 @@ markers and restart.
 | `↑ ↓ ← →` or `h j k l` | Move through the writing |
 | `b` / `Backspace` | Return to the previous slide |
 | `PageUp` / `PageDown` | Scroll a long slide |
+| `Tab` | Open the map of discovered rooms |
 | `r` | Restart at the beginning |
 | `?` | Show help |
 | `q` | Quit |

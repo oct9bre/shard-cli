@@ -1,184 +1,440 @@
-from textual import events
+"""Textual TUI for Shard."""
+
+from __future__ import annotations
+
+from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Vertical, VerticalScroll
+from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Markdown, Static
-from rich.text import Text
+from textual.widgets import Markdown, Static
 
 from ..core.graph import Engine
 from ..core.models import Direction
+from .map import layout_map, render_map
+from .theme import (
+    BG,
+    BG_SOFT,
+    BLUE,
+    CYAN,
+    FG,
+    GHOST,
+    GREEN,
+    INK,
+    MAGENTA,
+    MUTED,
+    RULE,
+    YELLOW,
+)
+
+LABEL_MAX = 14
 
 
-# Tokyo Night palette
-TOKYO = {
-    "bg": "#1a1b26",
-    "bg_dark": "#16161e",
-    "bg_highlight": "#292e42",
-    "fg": "#c0caf5",
-    "fg_dark": "#a9b1d6",
-    "fg_gutter": "#3b4261",
-    "comment": "#565f89",
-    "blue": "#7aa2f7",
-    "cyan": "#7dcfff",
-    "magenta": "#bb9af7",
-    "purple": "#9d7cd8",
-    "orange": "#ff9e64",
-    "yellow": "#e0af68",
-    "green": "#9ece6a",
-    "red": "#f7768e",
-}
-
-MAX_LABEL = 14
+# --------------------------------------------------------------------------
+# small text layout helpers
 
 
-def _visible_len(markup: str) -> int:
-    """Length of a rich-markup string as it appears on screen."""
-    return len(Text.from_markup(markup).plain)
+def _center(text: Text, width: int) -> Text:
+    pad = max(0, width - len(text.plain))
+    left = pad // 2
+    return Text(" " * left) + text + Text(" " * (pad - left))
 
 
-def _center(markup: str, width: int) -> str:
-    padding = max(0, width - _visible_len(markup))
-    left = padding // 2
-    return " " * left + markup + " " * (padding - left)
+def _rjust(text: Text, width: int) -> Text:
+    return Text(" " * max(0, width - len(text.plain))) + text
 
 
-def _rjust(markup: str, width: int) -> str:
-    return " " * max(0, width - _visible_len(markup)) + markup
+def _ljust(text: Text, width: int) -> Text:
+    return text + Text(" " * max(0, width - len(text.plain)))
 
 
-def _ljust(markup: str, width: int) -> str:
-    return markup + " " * max(0, width - _visible_len(markup))
+def _label(engine: Engine, target: str) -> Text:
+    name = " ".join(target.replace("_", " ").split())
+    if len(name) > LABEL_MAX:
+        name = name[: LABEL_MAX - 1].rstrip() + "…"
+    t = Text()
+    if engine.is_visited(target):
+        t.append("● ", style=GREEN)
+        t.append(name, style=FG)
+    else:
+        t.append("○ ", style=MUTED)
+        t.append(name, style=MUTED)
+    return t
 
-HELP_TEXT = f"""\
-[{TOKYO['cyan']}]Movement[/]
 
-  ↑ ↓ ← → / h j k l   move through the writing
-  b                   back
-  r                   restart at the beginning
+def _arrow(active: bool, glyph: str) -> Text:
+    return Text(glyph, style=f"bold {CYAN}" if active else GHOST)
 
-[{TOKYO['cyan']}]Reading[/]
 
-  PageUp / PageDown   scroll a long slide
-  mouse wheel         scroll a long slide
+def compass(engine: Engine) -> Text:
+    """Three-line spatial compass: up / left ◆ right / down."""
+    slide = engine.current_slide
+    exits = slide.exits
 
-[{TOKYO['cyan']}]Other[/]
+    def one(direction: Direction, glyph: str) -> Text:
+        target = exits.get(direction)
+        if not target:
+            return _arrow(False, glyph)
+        t = Text()
+        t.append_text(_arrow(True, glyph))
+        t.append("  ")
+        t.append_text(_label(engine, target))
+        return t
 
-  ?   help     q   quit
+    up = one(Direction.UP, "↑")
+    down = one(Direction.DOWN, "↓")
 
-[{TOKYO['comment']}]Arrows shown dim have no exit.
-● visited   ○ not visited   ↩ came from there[/]
-"""
+    left_target = exits.get(Direction.LEFT)
+    right_target = exits.get(Direction.RIGHT)
+
+    cell = LABEL_MAX + 4
+    if left_target:
+        left = Text()
+        left.append_text(_arrow(True, "←"))
+        left.append(" ")
+        left.append_text(_label(engine, left_target))
+    else:
+        left = _arrow(False, "←")
+    if right_target:
+        right = Text()
+        right.append_text(_label(engine, right_target))
+        right.append(" ")
+        right.append_text(_arrow(True, "→"))
+    else:
+        right = _arrow(False, "→")
+
+    centre = Text("◆", style=f"bold {MAGENTA}")
+    mid = _rjust(left, cell) + Text("   ") + centre + Text("   ") + _ljust(right, cell)
+
+    inner = cell * 2 + 3 + 1 + 3
+    centre_col = cell + 3  # column of the diamond in the middle row
+    inner = max(inner, centre_col + len(up.plain), centre_col + len(down.plain))
+
+    up_line = Text(" " * centre_col) + up
+    down_line = Text(" " * centre_col) + down
+    up_line.append(" " * max(0, inner - len(up_line.plain)))
+    down_line.append(" " * max(0, inner - len(down_line.plain)))
+    lines = [up_line, _center(mid, inner), down_line]
+    out = Text()
+    for i, line in enumerate(lines):
+        if i:
+            out.append("\n")
+        out.append_text(line)
+    return out
+
+
+# --------------------------------------------------------------------------
+# screens and widgets
 
 
 class SlideBody(Markdown):
     """Main content area for the current slide."""
 
 
-class NavigationHUD(Static):
-    """Spatial navigation display."""
-
-
-class StatusBar(Static):
-    """Bottom status information."""
-
-
 class HelpScreen(ModalScreen):
-    """Keybinding reference overlay."""
+    BINDINGS = [Binding("escape,question_mark,q", "dismiss", "Close")]
 
-    BINDINGS = [
-        Binding("escape,question_mark,q", "dismiss", "Close"),
+    HELP = [
+        ("Movement", [
+            ("↑ ↓ ← →  /  h j k l", "move through the writing"),
+            ("b  /  backspace", "go back the way you came"),
+            ("r", "restart at the beginning"),
+        ]),
+        ("Reading", [
+            ("PageUp  /  PageDown", "scroll a long slide"),
+            ("mouse wheel", "scroll a long slide"),
+        ]),
+        ("Other", [
+            ("tab", "map of the world"),
+            ("?", "this help"),
+            ("q", "quit"),
+        ]),
     ]
 
     def compose(self) -> ComposeResult:
-        with Container(id="help-box"):
-            with VerticalScroll(id="help-scroll"):
-                yield Static(HELP_TEXT, id="help-text")
+        with VerticalScroll(id="help-box"):
+            yield Static(self._help_text(), id="help-text")
+
+    def _help_text(self) -> Text:
+        t = Text()
+        for section, rows in self.HELP:
+            if t.plain:
+                t.append("\n")
+            t.append(section + "\n", style=f"bold {CYAN}")
+            for key, desc in rows:
+                t.append("  ")
+                t.append(f"{key:<22}", style=FG)
+                t.append(desc + "\n", style=MUTED)
+        t.append("\n")
+        t.append("●", style=GREEN)
+        t.append(" visited   ", style=MUTED)
+        t.append("○", style=MUTED)
+        t.append(" not visited   ", style=MUTED)
+        t.append("◆", style=MAGENTA)
+        t.append(" you are here", style=MUTED)
+        return t
 
     def action_dismiss(self) -> None:
         self.dismiss()
 
 
-class ShardApp(App):
-    """Shard — Non-linear document explorer."""
+class MapScreen(ModalScreen):
+    BINDINGS = [Binding("escape,tab,q", "dismiss", "Close")]
 
+    def __init__(self, engine: Engine, world_name: str, positions):
+        super().__init__()
+        self.engine = engine
+        self.world_name = world_name
+        self.positions = positions
+
+    def _brand(self) -> Text:
+        t = Text()
+        t.append("map", style=f"bold {BLUE}")
+        t.append("  ")
+        t.append(self.world_name, style=MUTED)
+        return t
+
+    def _meta(self) -> Text:
+        t = Text()
+        t.append(f"{len(self.engine.visited)}/{len(self.engine.graph.nodes)}", style=INK)
+        t.append(" visited", style=MUTED)
+        return t
+
+    def _legend(self) -> Text:
+        t = Text()
+        t.append("●", style=GREEN)
+        t.append(" visited", style=MUTED)
+        t.append("   ")
+        t.append("○", style=MUTED)
+        t.append(" not visited", style=MUTED)
+        t.append("   ")
+        t.append("◆", style=MAGENTA)
+        t.append(" here", style=MUTED)
+        return t
+
+    def _keys(self) -> Text:
+        t = Text()
+        t.append("tab", style=INK)
+        t.append(" close", style=MUTED)
+        return t
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="map-topbar"):
+            yield Static(self._brand(), id="map-brand")
+            yield Static(self._meta(), id="map-meta")
+        yield Static(id="map-rule-top")
+        with VerticalScroll(id="map-scroll"):
+            yield Static(render_map(self.engine, self.positions), id="map-canvas")
+        yield Static(id="map-rule-bottom")
+        with Horizontal(id="map-foot"):
+            yield Static(self._legend(), id="map-legend")
+            yield Static(self._keys(), id="map-keys")
+
+    def action_dismiss(self) -> None:
+        self.dismiss()
+
+
+# --------------------------------------------------------------------------
+# app
+
+
+class ShardApp(App):
     CSS = f"""
     Screen {{
-        background: {TOKYO['bg']};
-        color: {TOKYO['fg']};
+        background: {BG};
+        color: {FG};
     }}
 
-    #main-container {{
-        width: 90%;
-        height: 90%;
-        border: tall {TOKYO['bg_highlight']};
-        background: {TOKYO['bg_dark']};
-        padding: 1 2;
+    #topbar {{
+        height: 1;
+        margin: 1 2 0 2;
     }}
 
-    #slide-area {{
-        height: 1fr;
+    #brand {{
+        width: 1fr;
+    }}
+
+    #trail {{
+        width: auto;
+        text-align: right;
+    }}
+
+    #rule-top {{
+        height: 1;
+        margin: 0 2;
+        border-top: solid {RULE};
     }}
 
     #slide-scroll {{
         height: 1fr;
-        padding: 0 2;
+        align-horizontal: center;
+        padding: 1 0 0 0;
         scrollbar-size-vertical: 1;
         scrollbar-visibility: hidden;
     }}
 
     #slide-body {{
         width: 100%;
+        max-width: 80;
+        padding: 0 2 2 2;
         height: auto;
-        color: {TOKYO['fg']};
-        padding: 1 2;
+        color: {INK};
     }}
 
-    #nav-area {{
-        height: 9;
+    #slide-body MarkdownH1 {{
+        text-align: center;
+        color: {FG};
+        text-style: bold;
+        margin: 0 0 2 0;
+        padding: 0;
+    }}
+
+    #slide-body MarkdownH2 {{
+        color: {MAGENTA};
+        text-style: bold;
+        margin: 1 0 0 0;
+    }}
+
+    #slide-body MarkdownH3 {{
+        color: {CYAN};
+        text-style: bold;
+    }}
+
+    #slide-body MarkdownParagraph {{
+        color: {INK};
+        margin: 0 0 1 0;
+    }}
+
+    #slide-body MarkdownBlock {{
+        &:dark > .code_inline {{
+            background: transparent;
+            color: {CYAN};
+        }}
+    }}
+
+    #slide-body MarkdownBulletList,
+    #slide-body MarkdownOrderedList {{
+        margin: 0 0 1 0;
+    }}
+
+    #slide-body MarkdownBulletList MarkdownParagraph,
+    #slide-body MarkdownOrderedList MarkdownParagraph {{
+        margin: 0;
+    }}
+
+    #slide-body MarkdownHorizontalRule {{
+        border-bottom: solid {RULE};
+    }}
+
+    #slide-body MarkdownBlockQuote {{
+        background: transparent;
+        border-left: solid {MUTED};
+        padding: 0 0 0 2;
+    }}
+
+    #slide-body MarkdownBlockQuote MarkdownParagraph {{
+        color: {MUTED};
+    }}
+
+    #slide-body MarkdownFence {{
+        background: {BG_SOFT};
+        color: {INK};
         padding: 0 1;
     }}
 
-    #hud {{
-        width: 100%;
-        height: 7;
+    #rule-bottom {{
+        height: 1;
+        margin: 0 2;
+        border-top: solid {RULE};
+    }}
+
+    #compass {{
+        height: 3;
+        width: 1fr;
         content-align: center middle;
-        color: {TOKYO['comment']};
         text-align: center;
+        margin: 1 0 0 0;
     }}
 
     #status {{
         height: 1;
-        color: {TOKYO['comment']};
-        text-align: center;
-        padding: 0 1;
+        margin: 1 2 0 2;
     }}
 
-    Footer {{
-        background: {TOKYO['bg_dark']};
-        color: {TOKYO['comment']};
+    #keys {{
+        width: 1fr;
+    }}
+
+    #stats {{
+        width: auto;
+        text-align: right;
+    }}
+
+    MapScreen {{
+        background: {BG};
+    }}
+
+    #map-topbar {{
+        height: 1;
+        margin: 1 2 0 2;
+    }}
+
+    #map-brand {{
+        width: 1fr;
+    }}
+
+    #map-meta {{
+        width: auto;
+        text-align: right;
+    }}
+
+    #map-rule-top, #map-rule-bottom {{
+        height: 1;
+        margin: 0 2;
+        border-top: solid {RULE};
+    }}
+
+    #map-scroll {{
+        height: 1fr;
+        align-horizontal: center;
+        align-vertical: middle;
+        padding: 1 0;
+        scrollbar-size-vertical: 1;
+        scrollbar-visibility: hidden;
+    }}
+
+    #map-canvas {{
+        width: auto;
+        height: auto;
+    }}
+
+    #map-foot {{
+        height: 1;
+        margin: 1 2 0 2;
+    }}
+
+    #map-legend {{
+        width: 1fr;
+    }}
+
+    #map-keys {{
+        width: auto;
+        text-align: right;
     }}
 
     HelpScreen {{
         align: center middle;
-        background: rgba(0, 0, 0, 0.7);
+        background: rgba(0, 0, 0, 0.6);
     }}
 
     #help-box {{
-        width: 60;
+        width: 58;
         max-width: 90%;
         height: auto;
-        max-height: 95%;
-        border: round {TOKYO['bg_highlight']};
-        background: {TOKYO['bg_dark']};
-        padding: 0;
-    }}
-
-    #help-scroll {{
-        width: 1fr;
-        height: auto;
-        max-height: 100%;
-        padding: 1 3;
+        max-height: 85%;
+        border: round {RULE};
+        background: {BG_SOFT};
+        padding: 1 2;
         scrollbar-size-vertical: 1;
     }}
 
@@ -197,31 +453,38 @@ class ShardApp(App):
         Binding("pagedown", "scroll_down", "Scroll down", show=False),
         Binding("b,backspace", "go_back", "Back"),
         Binding("r", "restart", "Restart"),
+        Binding("tab", "map", "Map", show=False, priority=True),
         Binding("question_mark", "help", "Help"),
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, engine: Engine):
+    def __init__(self, engine: Engine, world_name: str = "world"):
         super().__init__()
         self.engine = engine
-        self.title = "Shard"
+        self.world_name = world_name
+        self.title = "shard"
+        self.sub_title = world_name
         self._overflow = False
+        self._map_positions = layout_map(engine.graph)
 
     def compose(self) -> ComposeResult:
-        with Container(id="main-container"):
-            with Vertical(id="slide-area"):
-                with VerticalScroll(id="slide-scroll"):
-                    yield SlideBody(id="slide-body")
-            with Vertical(id="nav-area"):
-                yield NavigationHUD(id="hud")
-                yield StatusBar(id="status")
-        yield Footer()
+        with Horizontal(id="topbar"):
+            yield Static(id="brand")
+            yield Static(id="trail")
+        yield Static(id="rule-top")
+        with VerticalScroll(id="slide-scroll"):
+            yield SlideBody(id="slide-body")
+        yield Static(id="rule-bottom")
+        yield Static(id="compass")
+        with Horizontal(id="status"):
+            yield Static(id="keys")
+            yield Static(id="stats")
 
     def on_mount(self) -> None:
         self.render_state()
 
-    def on_resize(self, event: events.Resize) -> None:
-        self._render_hud()
+    def on_resize(self) -> None:
+        self.render_chrome()
         self.call_after_refresh(self._after_layout)
 
     def _after_layout(self) -> None:
@@ -229,14 +492,21 @@ class ShardApp(App):
         self._overflow = scroller.max_scroll_y > 1
         self._render_status()
 
+    # ---- rendering
+
     def render_state(self) -> None:
-        self._render_hud()
-        self._render_status()
+        self.render_chrome()
         self.run_worker(
             self._update_content(self.engine.current_slide.content),
             group="slide-content",
             exclusive=True,
         )
+
+    def render_chrome(self) -> None:
+        self._render_brand()
+        self._render_trail()
+        self._render_compass()
+        self._render_status()
 
     async def _update_content(self, content: str) -> None:
         body = self.query_one("#slide-body", SlideBody)
@@ -244,99 +514,70 @@ class ShardApp(App):
         self.query_one("#slide-scroll", VerticalScroll).scroll_home(animate=False)
         self.call_after_refresh(self._after_layout)
 
-    def _hud_width(self) -> int:
-        return max(24, min(44, self.size.width - 14))
+    def _render_brand(self) -> None:
+        t = Text()
+        t.append("shard", style=f"bold {BLUE}")
+        t.append("  ")
+        t.append(self.world_name, style=MUTED)
+        self.query_one("#brand", Static).update(t)
 
-    def _render_hud(self) -> None:
-        slide = self.engine.current_slide
-        exits = slide.exits
-        previous = self.engine.previous_id
+    def _render_trail(self) -> None:
+        path = self.engine.history + [self.engine.active_id]
+        names = [" ".join(node.replace("_", " ").split()) for node in path]
+        names = [name if len(name) <= 18 else name[:17].rstrip() + "…" for name in names]
+        hidden = 0
+        if len(names) > 4:
+            hidden = len(names) - 3
+            names = names[-3:]
+        t = Text()
+        if hidden:
+            t.append("…  ", style=MUTED)
+        for i, name in enumerate(names):
+            if i:
+                t.append("  ›  ", style=GHOST)
+            current = i == len(names) - 1
+            t.append(name, style=FG if current else MUTED)
+        self.query_one("#trail", Static).update(t)
 
-        def label(direction: Direction) -> str:
-            target = exits.get(direction)
-            if not target:
-                return ""
-
-            name = target.replace("_", " ")
-            if len(name) > MAX_LABEL:
-                name = name[: MAX_LABEL - 1] + "…"
-
-            if self.engine.is_visited(target):
-                marker = f"[{TOKYO['green']}]●[/]"
-            else:
-                marker = f"[{TOKYO['fg_gutter']}]○[/]"
-
-            text = f"{marker} [{TOKYO['blue']}]{name}[/]"
-            if target == previous:
-                text = f"[{TOKYO['comment']}]↩[/] {text}"
-            return text
-
-        up = label(Direction.UP)
-        down = label(Direction.DOWN)
-        left = label(Direction.LEFT)
-        right = label(Direction.RIGHT)
-
-        # Arrows (bright when available, dim when not)
-        up_arrow = f"[bold {TOKYO['cyan']}]↑[/]" if up else f"[{TOKYO['fg_gutter']}]↑[/]"
-        down_arrow = f"[bold {TOKYO['cyan']}]↓[/]" if down else f"[{TOKYO['fg_gutter']}]↓[/]"
-        left_arrow = f"[bold {TOKYO['cyan']}]←[/]" if left else f"[{TOKYO['fg_gutter']}]←[/]"
-        right_arrow = f"[bold {TOKYO['cyan']}]→[/]" if right else f"[{TOKYO['fg_gutter']}]→[/]"
-
-        width = self._hud_width()
-        half = width // 2
-        left_width = max(8, half - 2)
-        right_width = max(8, width - half - 1)
-
-        left_cell = f"{left_arrow} {left}" if left else left_arrow
-        right_cell = f"{right} {right_arrow}" if right else right_arrow
-        center = f"[{TOKYO['magenta']}]◉[/]"
-
-        lines = [
-            _center(up, width) if up else "",
-            _center(up_arrow, width),
-            _rjust(left_cell, left_width) + f" {center} " + _ljust(right_cell, right_width),
-            _center(down_arrow, width),
-            _center(down, width) if down else "",
-        ]
-
-        if not exits:
-            lines.append("")
-            lines.append(
-                _center(
-                    f"[{TOKYO['yellow']}]end of this path · press b to go back[/]",
-                    width,
-                )
-            )
-
-        self.query_one("#hud", NavigationHUD).update("\n".join(lines))
+    def _render_compass(self) -> None:
+        self.query_one("#compass", Static).update(compass(self.engine))
 
     def _render_status(self) -> None:
+        keys = Text()
+        for i, (key, label) in enumerate(
+            [("b", "back"), ("r", "restart"), ("tab", "map"), ("?", "help"), ("q", "quit")]
+        ):
+            if i:
+                keys.append("   ")
+            keys.append(key, style=INK)
+            keys.append(f" {label}", style=MUTED)
+        self.query_one("#keys", Static).update(keys)
+
+        total = len(self.engine.graph.nodes)
+        seen = len(self.engine.visited)
         depth = len(self.engine.history)
-        exit_count = len(self.engine.current_slide.exits)
-        previous = self.engine.previous_id
-        narrow = self.size.width < 70
-
-        parts = []
-        if exit_count:
-            parts.append(f"{exit_count} path{'s' if exit_count != 1 else ''}")
-        parts.append(f"depth {depth}")
-        if previous and not narrow:
-            parts.append(f"from {previous.replace('_', ' ')}")
+        stats = Text()
+        stats.append(f"step {depth}", style=MUTED)
+        stats.append("  ·  ", style=GHOST)
+        stats.append(f"{seen}/{total} visited", style=MUTED)
+        if not self.engine.current_slide.exits:
+            stats.append("  ·  ", style=GHOST)
+            stats.append("end of the path", style=YELLOW)
         if self._overflow:
-            parts.append("PgDn scroll" if narrow else "PageDown to scroll")
+            stats.append("  ·  ", style=GHOST)
+            stats.append("PageDown to scroll", style=YELLOW)
+        self.query_one("#stats", Static).update(stats)
 
-        self.query_one("#status", StatusBar).update(
-            f"[{TOKYO['comment']}]{'  ·  '.join(parts)}[/]"
-        )
+    # ---- actions
+
+    def _in_modal(self) -> bool:
+        return len(self.screen_stack) > 1
 
     def _try_move(self, direction: Direction) -> None:
         if self._in_modal():
             return
         if self.engine.navigate(direction):
             self.render_state()
-
-    def _in_modal(self) -> bool:
-        return len(self.screen_stack) > 1
 
     def action_move_up(self) -> None:
         self._try_move(Direction.UP)
@@ -375,3 +616,12 @@ class ShardApp(App):
     def action_help(self) -> None:
         if not self._in_modal():
             self.push_screen(HelpScreen())
+
+    def action_map(self) -> None:
+        if isinstance(self.screen, MapScreen):
+            self.pop_screen()
+            return
+        if not self._in_modal():
+            self.push_screen(
+                MapScreen(self.engine, self.world_name, self._map_positions)
+            )
