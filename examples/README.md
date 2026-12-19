@@ -468,7 +468,6 @@ up: a
 | --- | --- |
 | `examples/grid` | The smallest complete 2×2 maze, with two-way doors. Start here. |
 | `examples/demo` | Every feature: four exits, loops, dead ends, a long scrollable slide. |
-| `examples/gk` | A small story-shaped world. |
 | `examples/story` | A minimal two-slide world. |
 
 Run any of them directly:

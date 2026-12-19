@@ -64,7 +64,7 @@ pip install -e .           # plain Markdown only
 From a checkout, run Shard directly with `PYTHONPATH=src`:
 
 ```bash
-PYTHONPATH=src python -m shard run examples/gk
+PYTHONPATH=src python -m shard run examples/grid
 ```
 
 This uses Soul playback when `soul-cli` is already installed and falls back to
@@ -125,7 +125,7 @@ falls back to that body automatically when `soul-cli` is not installed.
 ## Validate a world
 
 ```bash
-shard check examples/gk
+shard check examples/demo
 ```
 
 `check` reports duplicate IDs, dangling exits, unreachable slides, unknown

@@ -21,6 +21,6 @@ First public release.
 - Optional Soul playback for slides, with `space` to skip, `s` to replay,
   instant revisits, and a plain Markdown fallback.
 - CLI commands: `check`, `graph`, `new`, and `run`, plus `--version`.
-- Example worlds: `demo`, `grid` (smallest 2×2 maze), `gk`, and `story`.
+- Example worlds: `demo`, `grid` (smallest 2×2 maze), and `story`.
 - Visual authoring guide in `examples/README.md` and the `examples/grid`
   worked example.
