@@ -20,7 +20,7 @@ part of the world.
 | Loop | The Echo (`echo`) → The Corridor → left again |
 | Loop (two ways) | The Workshop (`workshop`) ↔ The Pond / The Stars |
 | Visited markers (`●` / `○`) | The Corridor after visiting a few rooms |
-| Return marker (`↩`) | Anywhere after moving |
+| Status bar (`step`, visited count) | Bottom of the screen after moving |
 | Help overlay | press `?` |
 | Skip / replay Soul playback | `space` / `s` |
 | Restart at the beginning | press `r` |

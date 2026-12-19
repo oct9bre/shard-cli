@@ -594,6 +594,9 @@ Exploration
 
 If that feels good to use, everything else can come later.
 
+> The current TUI keeps this loop at its core and adds the derived map overlay
+> (`Tab`) and optional Soul playback.
+
 ---
 
 # The Long-Term Vision

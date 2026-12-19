@@ -608,7 +608,7 @@ History:
 
 This allows the reader to return through previously visited locations.
 
-History also opens the possibility of future features such as:
+History also opens the possibility of features such as:
 
 * backtracking
 * breadcrumbs
@@ -616,22 +616,24 @@ History also opens the possibility of future features such as:
 * map discovery
 * progress tracking
 
-These are not required for the first version.
+Backtracking, visited-state indicators and the discovered-room map are
+implemented in the TUI. Breadcrumbs and progress tracking remain future work.
 
 ---
 
 # 16. Future Possibilities
 
-The core system should remain small, but the architecture should leave room for features such as:
+The core system should remain small. Some extensions are now implemented in
+the TUI; the rest remain future possibilities:
 
-### Visited nodes
+### Visited nodes (implemented in the TUI)
 
 ```text
 ● visited
-? undiscovered
+○ undiscovered
 ```
 
-### Mini-map
+### Mini-map (implemented as the `Tab` map overlay)
 
 ```text
       ?
@@ -640,6 +642,8 @@ The core system should remain small, but the architecture should leave room for 
       │
       ●
 ```
+
+The map is derived from exits, so it needs no stored coordinates.
 
 ### Links that jump elsewhere
 
