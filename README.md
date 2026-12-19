@@ -22,35 +22,53 @@ New to the format? Start with the visual authoring guide in
 
 ## Install
 
-Requires Python 3.10+.
+Requires Python 3.10+. The GitHub installs also need `git` and network access.
 
-From a checkout:
+### Install from GitHub
 
-```bash
-pip install -e .
-```
-
-Soul playback is optional. Install Shard directly from GitHub with Soul
-playback included:
+To install the `shard` command with Soul playback included:
 
 ```bash
 pip install "shard[soul] @ git+https://github.com/oct9bre/shard-cli.git"
 ```
 
-Or, from a checkout, include the `soul` extra:
+To install Shard alone, without Soul playback:
 
 ```bash
-pip install -e ".[soul]"
+pip install "shard @ git+https://github.com/oct9bre/shard-cli.git"
 ```
 
-Without Soul, Shard still runs and uses its plain Markdown body. The GitHub
-install needs `git` and network access.
+Shard alone still runs normally: slides are printed as plain Markdown, and
+`:::` directives have no animation.
 
-Or run it without installing:
+To try the bundled example worlds, also clone the repository:
+
+```bash
+git clone https://github.com/oct9bre/shard-cli.git
+cd shard-cli
+shard check examples/demo
+shard run examples/demo
+```
+
+### From a checkout
+
+Inside a cloned or downloaded Shard repository:
+
+```bash
+pip install -e ".[soul]"   # with Soul playback
+pip install -e .           # plain Markdown only
+```
+
+### Run without installing
+
+From a checkout, run Shard directly with `PYTHONPATH=src`:
 
 ```bash
 PYTHONPATH=src python -m shard run examples/gk
 ```
+
+This uses Soul playback when `soul-cli` is already installed and falls back to
+plain Markdown otherwise.
 
 ## Explore a world
 
@@ -88,9 +106,10 @@ direction matches a declared exit — no coordinates are stored in Markdown.
 
 ## Soul playback
 
-When `soul-cli` is importable, Shard plays each slide through Soul instead
-of printing it fully formed. Text arrives with Soul's default typewriter, and
-`:::` directives add pacing and atmosphere:
+Soul playback is included in the `soul` extra described under
+[Install](#install). When `soul-cli` is importable, Shard plays each slide
+through Soul instead of printing it fully formed. Text arrives with Soul's
+default typewriter, and `:::` directives add pacing and atmosphere:
 
 ```md
 ::: fade duration=1.4
