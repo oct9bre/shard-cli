@@ -202,21 +202,21 @@ def render_map(engine: Engine, positions: dict[str, tuple[int, int]]) -> Text:
         put(by, bx + BOX_W - 1, "╮", border)
         put(by + BOX_H - 1, bx, "╰", border)
         put(by + BOX_H - 1, bx + BOX_W - 1, "╯", border)
-        for row in range(by + 1, by + BOX_H - 1):
-            put(row, bx, "│", border)
-            put(row, bx + BOX_W - 1, "│", border)
+        for box_row in range(by + 1, by + BOX_H - 1):
+            put(box_row, bx, "│", border)
+            put(box_row, bx + BOX_W - 1, "│", border)
 
         marker = "◆" if current else ("●" if nid in visited else "○")
         marker_style = MAGENTA if current else (GREEN if nid in visited else MUTED)
         name_style = f"bold {FG}" if current else (FG if nid in visited else MUTED)
         name = room_name(nid, BOX_W - 5)
-        row = by + 1
-        put(row, bx + 1, " ", border)
-        put(row, bx + 2, marker, marker_style)
-        put(row, bx + 3, " ", border)
+        label_row = by + 1
+        put(label_row, bx + 1, " ", border)
+        put(label_row, bx + 2, marker, marker_style)
+        put(label_row, bx + 3, " ", border)
         for i in range(BOX_W - 5):
             ch = name[i] if i < len(name) else " "
-            put(row, bx + 4 + i, ch, name_style if i < len(name) else border)
+            put(label_row, bx + 4 + i, ch, name_style if i < len(name) else border)
 
     pairs: set[tuple[str, str]] = set()
     for nid in visible:
@@ -228,7 +228,8 @@ def render_map(engine: Engine, positions: dict[str, tuple[int, int]]) -> Text:
                 continue
             dx, dy = DELTA[d]
             if positions[target] == (x + dx, y + dy):
-                pairs.add(tuple(sorted((nid, target))))
+                first, second = sorted((nid, target))
+                pairs.add((first, second))
 
     for a, b in sorted(pairs):
         (ax, ay), (bx_, by_) = positions[a], positions[b]
@@ -238,11 +239,11 @@ def render_map(engine: Engine, positions: dict[str, tuple[int, int]]) -> Text:
             left, right = (a, b) if ax < bx_ else (b, a)
             lx, ly = origin(left)
             rx, _ = origin(right)
-            row = ly + 1
-            put(row, lx + BOX_W - 1, "├", GHOST)
-            put(row, rx, "┤", GHOST)
+            link_row = ly + 1
+            put(link_row, lx + BOX_W - 1, "├", GHOST)
+            put(link_row, rx, "┤", GHOST)
             for col in range(lx + BOX_W, rx):
-                put(row, col, "─", GHOST)
+                put(link_row, col, "─", GHOST)
         else:
             upper, lower = (a, b) if ay < by_ else (b, a)
             ux, uy = origin(upper)
@@ -253,18 +254,18 @@ def render_map(engine: Engine, positions: dict[str, tuple[int, int]]) -> Text:
             put(ly2, col, "┴", GHOST)
 
     out = Text()
-    for row_index, row in enumerate(canvas):
+    for row_index, canvas_row in enumerate(canvas):
         if row_index:
             out.append("\n")
         end = width
-        while end > 0 and row[end - 1] == (" ", ""):
+        while end > 0 and canvas_row[end - 1] == (" ", ""):
             end -= 1
         i = 0
         while i < end:
-            style = row[i][1]
+            style = canvas_row[i][1]
             j = i + 1
-            while j < end and row[j][1] == style:
+            while j < end and canvas_row[j][1] == style:
                 j += 1
-            out.append("".join(ch for ch, _ in row[i:j]), style=style or None)
+            out.append("".join(ch for ch, _ in canvas_row[i:j]), style=style or None)
             i = j
     return out

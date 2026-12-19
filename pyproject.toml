@@ -30,6 +30,9 @@ soul = ["soul-cli @ git+https://github.com/oct9bre/soul-cli.git"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.5",
+    "syrupy>=4.0",
+    "mypy>=1.8",
+    "types-PyYAML>=6.0",
 ]
 
 [project.scripts]
@@ -41,6 +44,10 @@ name = "shard"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
 
 [tool.ruff]
 target-version = "py310"

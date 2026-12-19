@@ -1,0 +1,21 @@
+# serializer version: 1
+# name: test_check_malformed_world_snapshot
+  list([
+    '   severity  code             message                                  source',
+    "x  error     dangling-exit    'origin' has a down exit to unknown      origin",
+    "                              slide 'missing_slide'",
+    "x  error     duplicate-id     duplicate slide id 'origin' (first       zeta.md",
+    '                              defined in origin.md); keeping the',
+    '                              first definition',
+    "!  warning   orphan-file      'island' is not referenced by any exit   island",
+    '                              (orphan file)',
+    "!  warning   unreachable      'island' cannot be reached from          island",
+    "                              'origin'",
+    "!  warning   self-loop        'origin' has a up exit to itself         origin",
+    "!  warning   unknown-key      unknown frontmatter key 'mood' (known    origin.md",
+    '                              keys: id, up, down, left, right)',
+    ".  info      dead-end         'island' has no exits (dead end)         island",
+    '',
+    'Invalid world: 2 error(s), 4 warning(s).',
+  ])
+# ---

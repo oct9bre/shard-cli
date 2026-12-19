@@ -47,6 +47,38 @@ def test_unreachable_slide_is_a_warning():
     assert any(issue.code == "unreachable" and issue.severity == Severity.WARNING for issue in issues)
 
 
+def test_orphan_slide_is_a_warning_but_the_start_is_not():
+    graph = make_graph(nodes={"island": Slide("island", "alone")})
+    issues = validate_graph(graph)
+
+    orphans = [issue for issue in issues if issue.code == "orphan-file"]
+    assert [issue.source for issue in orphans] == ["island"]
+    assert orphans[0].severity == Severity.WARNING
+    assert "not referenced by any exit" in orphans[0].message
+
+
+def test_orphan_check_uses_full_graph_in_degree():
+    # q is an orphan root; p is only referenced by q, so it is unreachable
+    # but not in-degree zero. x and y form a disconnected cycle: neither has
+    # in-degree zero, and both are still reported as unreachable.
+    graph = make_graph(
+        nodes={
+            "q": Slide("q", "", {Direction.DOWN: "p"}),
+            "p": Slide("p", ""),
+            "x": Slide("x", "", {Direction.RIGHT: "y"}),
+            "y": Slide("y", "", {Direction.LEFT: "x"}),
+        }
+    )
+    issues = validate_graph(graph)
+
+    orphans = sorted(issue.source for issue in issues if issue.code == "orphan-file")
+    unreachable = sorted(
+        issue.source for issue in issues if issue.code == "unreachable"
+    )
+    assert orphans == ["q"]
+    assert unreachable == ["p", "q", "x", "y"]
+
+
 def test_dead_end_is_an_info():
     graph = SlideGraph(nodes={"origin": Slide("origin", "start")})
     issues = validate_graph(graph)

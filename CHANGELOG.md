@@ -4,6 +4,11 @@ All notable changes to Shard are recorded here.
 
 ## Unreleased
 
+- `shard check` now reports orphan files: slides whose id no exit references,
+  computed from in-degree over the full slide dependency graph while excluding
+  the starting slide.
+- Strict mypy typing across the package (`py.typed` marker), with no `Any`
+  annotations in `src/`.
 - Added an optional `soul` extra so installing Shard from GitHub with
   `shard[soul] @ git+https://github.com/oct9bre/shard-cli.git` includes Soul
   playback.

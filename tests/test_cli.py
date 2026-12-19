@@ -53,8 +53,10 @@ def test_check_keeps_warning_rows_off_stdout(tmp_path: Path):
 
     assert result.exit_code == 0
     assert "unreachable" not in result.stdout
+    assert "orphan-file" not in result.stdout
     assert "OK" in result.stdout
     assert "unreachable" in result.stderr
+    assert "orphan-file" in result.stderr
 
 
 def test_check_reports_errors_on_stderr(tmp_path: Path):

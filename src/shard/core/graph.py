@@ -11,7 +11,7 @@ class SlideGraph:
     nodes: dict[str, Slide] = field(default_factory=dict)
     start_node_id: str | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.nodes and not self.start_node_id:
             # Fallback to 'origin' if present, otherwise pick the first loaded node
             self.start_node_id = "origin" if "origin" in self.nodes else next(iter(self.nodes))
@@ -21,14 +21,15 @@ class SlideGraph:
 
 
 class Engine:
-    def __init__(self, graph: SlideGraph):
-        self.graph = graph
-        if not graph.start_node_id or graph.start_node_id not in graph.nodes:
+    def __init__(self, graph: SlideGraph) -> None:
+        start = graph.start_node_id
+        if not start or start not in graph.nodes:
             raise ValueError("Graph must contain a valid starting slide ID.")
 
-        self.active_id: str = graph.start_node_id
+        self.graph: SlideGraph = graph
+        self.active_id: str = start
         self.history: list[str] = []
-        self.visited: set[str] = {self.active_id}
+        self.visited: set[str] = {start}
 
     @property
     def current_slide(self) -> Slide:
@@ -61,9 +62,12 @@ class Engine:
 
     def restart(self) -> None:
         """Return to the starting slide and clear the trail."""
-        self.active_id = self.graph.start_node_id
+        start = self.graph.start_node_id
+        if start is None:
+            raise ValueError("Graph has no starting slide ID.")
+        self.active_id = start
         self.history.clear()
-        self.visited = {self.active_id}
+        self.visited = {start}
 
 
 def validate_graph(graph: SlideGraph) -> list[Issue]:
@@ -126,6 +130,23 @@ def validate_graph(graph: SlideGraph) -> list[Issue]:
                         slide.id,
                     )
                 )
+
+    incoming = {slide_id: 0 for slide_id in graph.nodes}
+    for slide in graph.nodes.values():
+        for target in slide.exits.values():
+            if target in incoming:
+                incoming[target] += 1
+
+    for slide_id in sorted(incoming):
+        if slide_id != start and incoming[slide_id] == 0:
+            issues.append(
+                Issue(
+                    Severity.WARNING,
+                    "orphan-file",
+                    f"'{slide_id}' is not referenced by any exit (orphan file)",
+                    slide_id,
+                )
+            )
 
     visited = {start}
     queue = deque([start])

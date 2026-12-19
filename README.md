@@ -128,9 +128,10 @@ falls back to that body automatically when `soul-cli` is not installed.
 shard check examples/demo
 ```
 
-`check` reports duplicate IDs, dangling exits, unreachable slides, unknown
-frontmatter keys and other authoring mistakes. `shard run` runs the same checks
-before starting and refuses to open a broken world.
+`check` reports duplicate IDs, dangling exits, unreachable slides, orphan
+files (slides no exit references, apart from the start slide), unknown
+frontmatter keys and other authoring mistakes. `shard run` runs the same
+checks before starting and refuses to open a broken world.
 
 ## See the shape of a world
 

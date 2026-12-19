@@ -220,8 +220,8 @@ def check(
         "-s",
         help="ID of the starting slide (defaults to 'origin')",
     ),
-):
-    """Validate a world: slide IDs, exits, start node, and reachability."""
+) -> None:
+    """Validate a world: slide IDs, exits, start node, reachability, orphans."""
     if not path.exists() or not path.is_dir():
         err_console.print(f"[bold red]Error:[/] '{path}' is not a valid directory.")
         raise typer.Exit(code=1)
@@ -261,7 +261,7 @@ def graph(
         "-s",
         help="ID of the starting slide (defaults to 'origin')",
     ),
-):
+) -> None:
     """Print the world's navigation graph from the starting slide."""
     if not path.exists() or not path.is_dir():
         err_console.print(f"[bold red]Error:[/] '{path}' is not a valid directory.")
@@ -298,7 +298,7 @@ def new(
         "-f",
         help="Write into a non-empty directory",
     ),
-):
+) -> None:
     """Create a starter world with two linked slides."""
     if path.exists():
         if not path.is_dir():
@@ -358,7 +358,7 @@ def run(
         "--soul/--no-soul",
         help="Animate slides with Soul when it is available",
     ),
-):
+) -> None:
     """Explore a directory of shards interactively."""
     if not path.exists() or not path.is_dir():
         typer.echo(f"Error: Path '{path}' is not a valid directory.", err=True)

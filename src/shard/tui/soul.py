@@ -10,44 +10,64 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import TYPE_CHECKING, cast
 
 from rich.cells import cell_len
 from rich.console import Console
+from rich.style import Style
 from rich.text import Span, Text
 from textual.widgets import Static
 
 from .theme import BG_SOFT, CYAN, FG, INK, MAGENTA, MUTED, RULE, YELLOW
 
-try:  # Soul is an optional companion package, not a hard dependency.
-    from soul.document import Block, Directive, Document
-    from soul.effects.base import RenderContext
-    from soul.effects.blink import BlinkEffect
-    from soul.effects.pause import PauseEffect
-    from soul.effects.registry import resolve
-    from soul.effects.typewriter import TypeWriterEffect
-    from soul.output import Capabilities
-    from soul.parse import MarkupError, parse_markdown
-    from soul.theme import Theme
+if TYPE_CHECKING:
+    from soul.document import Block as Block
+    from soul.document import Directive as Directive
+    from soul.document import Document as Document
+    from soul.effects.base import RenderContext as RenderContext
+    from soul.effects.blink import BlinkEffect as BlinkEffect
+    from soul.effects.pause import PauseEffect as PauseEffect
+    from soul.effects.registry import resolve as resolve
+    from soul.effects.typewriter import TypeWriterEffect as TypeWriterEffect
+    from soul.output import Capabilities as Capabilities
+    from soul.parse import MarkupError as MarkupError
+    from soul.parse import parse_markdown as parse_markdown
+    from soul.theme import Theme as Theme
 
-    SOUL_AVAILABLE = True
-except Exception:  # pragma: no cover - exercised only when Soul is absent
-    SOUL_AVAILABLE = False
-    Block = Directive = Document = RenderContext = object  # type: ignore[assignment]
-    Capabilities = object  # type: ignore[assignment]
-    MarkupError = ValueError  # type: ignore[assignment]
-    Theme = object  # type: ignore[assignment]
+    from .app import ShardApp
 
-    def parse_markdown(source: str):  # type: ignore[no-redef]
-        raise RuntimeError("soul-cli is not installed")
+    SOUL_AVAILABLE: bool
+else:
+    try:  # Soul is an optional companion package, not a hard dependency.
+        from soul.document import Block, Directive, Document
+        from soul.effects.base import RenderContext
+        from soul.effects.blink import BlinkEffect
+        from soul.effects.pause import PauseEffect
+        from soul.effects.registry import resolve
+        from soul.effects.typewriter import TypeWriterEffect
+        from soul.output import Capabilities
+        from soul.parse import MarkupError, parse_markdown
+        from soul.theme import Theme
 
-    def resolve(name: str):  # type: ignore[no-redef]
-        return None
+        SOUL_AVAILABLE = True
+    except Exception:  # pragma: no cover - exercised only when Soul is absent
+        SOUL_AVAILABLE = False
+        Block = Directive = Document = RenderContext = object
+        Capabilities = object
+        MarkupError = ValueError
+        Theme = object
 
-    class _MissingEffect:
-        def play(self, *args, **kwargs) -> None:
+        def parse_markdown(source: str) -> object:
+            raise RuntimeError("soul-cli is not installed")
+
+        def resolve(name: str) -> None:
             return None
 
-    BlinkEffect = PauseEffect = TypeWriterEffect = _MissingEffect  # type: ignore[assignment]
+        class _MissingEffect:
+            def play(self, *args: object, **kwargs: object) -> None:
+                return None
+
+        BlinkEffect = PauseEffect = TypeWriterEffect = _MissingEffect
 
 
 def strip_directives(markdown: str) -> str:
@@ -80,6 +100,8 @@ def strip_directives(markdown: str) -> str:
 
 
 PLAYBACK_SPEED = 1.6
+
+SHARD_SOUL_THEME: Theme | None
 
 if SOUL_AVAILABLE:
     # Soul resolves semantic names through this theme. Keep Shard's palette.
@@ -216,12 +238,15 @@ def shard_layout(
     return lines
 
 
-_DEFAULT_TYPE = Directive("type") if SOUL_AVAILABLE else None
+_DEFAULT_TYPE: Directive | None = Directive("type") if SOUL_AVAILABLE else None
 _TYPEWRITER_KINDS = frozenset({"heading", "paragraph", "list", "quote", "code"})
 
 
 def play_document(document: Document, context: RenderContext) -> None:
     """Soul's playback loop, with Shard's block layout instead of Soul's."""
+    default_type = _DEFAULT_TYPE
+    if default_type is None:
+        raise RuntimeError("soul-cli is not installed")
     blocks = document.blocks
     last_visible = max(
         (index for index, block in enumerate(blocks) if block.kind != "empty"),
@@ -248,13 +273,13 @@ def play_document(document: Document, context: RenderContext) -> None:
             directive = content[-1]
             effect_type = resolve(directive.name)
             if effect_type is None:
-                TypeWriterEffect().play(lines, context, _DEFAULT_TYPE)
+                TypeWriterEffect().play(lines, context, default_type)
             else:
                 effect_type().play(lines, context, directive)
             continue
 
         if block.kind in _TYPEWRITER_KINDS:
-            TypeWriterEffect().play(lines, context, _DEFAULT_TYPE)
+            TypeWriterEffect().play(lines, context, default_type)
         else:
             context.print_static(lines)
 
@@ -287,7 +312,7 @@ def _resolve_text(text: Text, console: Console) -> Text:
     if text.style:
         resolved.style = console.get_style(text.style)
     for span in text.spans:
-        style = console.get_style(span.style) if span.style else None
+        style = console.get_style(span.style) if span.style else Style()
         resolved.spans.append(Span(span.start, span.end, style))
     return resolved
 
@@ -297,7 +322,7 @@ class SoulOutput:
 
     def __init__(
         self,
-        app,
+        app: ShardApp,
         stage: SoulStage,
         console: Console,
         generation: int,
@@ -384,7 +409,7 @@ class SoulStage(Static):
     def show(self, screen: Text, follow: bool = False) -> None:
         self.update(screen)
         if follow:
-            self.app.follow_output()
+            cast(ShardApp, self.app).follow_output()
 
     @property
     def content_width(self) -> int:

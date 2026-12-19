@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 from rich.text import Text
@@ -30,6 +31,10 @@ from .soul import (
     play_document,
     strip_directives,
 )
+
+if TYPE_CHECKING:
+    from soul.document import Document
+
 from .theme import (
     BG,
     BG_SOFT,
@@ -149,13 +154,13 @@ class SlideBody(Markdown):
     """Main content area for the current slide."""
 
 
-class HelpScreen(ModalScreen):
+class HelpScreen(ModalScreen[None]):
     BINDINGS = [
         Binding("escape,question_mark,q", "dismiss", "Close"),
         Binding("ctrl+c", "app.quit", "Quit", show=False, priority=True),
     ]
 
-    HELP = [
+    SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Movement", [
             ("↑ ↓ ← →  /  h j k l", "move through the writing"),
             ("b  /  backspace", "go back the way you came"),
@@ -177,8 +182,8 @@ class HelpScreen(ModalScreen):
             yield Static(self._help_text(), id="help-text")
 
     def _help_text(self) -> Text:
-        sections = []
-        for section, rows in self.HELP:
+        sections: list[tuple[str, list[tuple[str, str]]]] = []
+        for section, rows in self.SECTIONS:
             rows = list(rows)
             if section == "Reading" and getattr(self.app, "use_soul", False):
                 rows.extend(
@@ -206,17 +211,22 @@ class HelpScreen(ModalScreen):
         t.append(" you are here", style=MUTED)
         return t
 
-    def action_dismiss(self) -> None:
-        self.dismiss()
+    async def action_dismiss(self, result: None = None) -> None:
+        self.dismiss(result)
 
 
-class MapScreen(ModalScreen):
+class MapScreen(ModalScreen[None]):
     BINDINGS = [
         Binding("escape,tab,q", "dismiss", "Close"),
         Binding("ctrl+c", "app.quit", "Quit", show=False, priority=True),
     ]
 
-    def __init__(self, engine: Engine, world_name: str, positions):
+    def __init__(
+        self,
+        engine: Engine,
+        world_name: str,
+        positions: dict[str, tuple[int, int]],
+    ) -> None:
         super().__init__()
         self.engine = engine
         self.world_name = world_name
@@ -265,15 +275,15 @@ class MapScreen(ModalScreen):
             yield Static(self._legend(), id="map-legend")
             yield Static(self._keys(), id="map-keys")
 
-    def action_dismiss(self) -> None:
-        self.dismiss()
+    async def action_dismiss(self, result: None = None) -> None:
+        self.dismiss(result)
 
 
 # --------------------------------------------------------------------------
 # app
 
 
-class ShardApp(App):
+class ShardApp(App[None]):
     CSS = f"""
     Screen {{
         background: {BG};
@@ -506,7 +516,7 @@ class ShardApp(App):
         world_name: str = "world",
         *,
         soul: bool | None = None,
-    ):
+    ) -> None:
         super().__init__()
         self.engine = engine
         self.world_name = world_name
@@ -623,6 +633,7 @@ class ShardApp(App):
         self._play_slide(instant=instant)
 
     def _play_slide(self, *, instant: bool) -> None:
+        assert SHARD_SOUL_THEME is not None
         self._cancel_playback()
         generation = self._generation
         stage = self.query_one("#slide-body", SoulStage)
@@ -672,7 +683,12 @@ class ShardApp(App):
             exclusive=True,
         )
 
-    def _run_playback(self, document, context, generation: int) -> None:
+    def _run_playback(
+        self,
+        document: Document,
+        context: RenderContext,
+        generation: int,
+    ) -> None:
         try:
             play_document(document, context)
         except PlaybackCancelled:
