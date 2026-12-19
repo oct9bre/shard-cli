@@ -26,6 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+soul = ["soul-cli @ git+https://github.com/oct9bre/soul-cli.git"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.5",

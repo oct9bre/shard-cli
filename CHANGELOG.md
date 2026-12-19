@@ -2,6 +2,12 @@
 
 All notable changes to Shard are recorded here.
 
+## Unreleased
+
+- Added an optional `soul` extra so installing Shard from GitHub with
+  `shard[soul] @ git+https://github.com/oct9bre/shard-cli.git` includes Soul
+  playback.
+
 ## 0.1.0 — 2026-12-19
 
 First public release.

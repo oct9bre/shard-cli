@@ -30,8 +30,21 @@ From a checkout:
 pip install -e .
 ```
 
-Soul playback is optional: install `soul-cli` in the same environment to
-animate slides. Without it, Shard uses its plain Markdown body.
+Soul playback is optional. Install Shard directly from GitHub with Soul
+playback included:
+
+```bash
+pip install "shard[soul] @ git+https://github.com/oct9bre/shard-cli.git"
+```
+
+Or, from a checkout, include the `soul` extra:
+
+```bash
+pip install -e ".[soul]"
+```
+
+Without Soul, Shard still runs and uses its plain Markdown body. The GitHub
+install needs `git` and network access.
 
 Or run it without installing:
 
