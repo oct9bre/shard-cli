@@ -22,53 +22,52 @@ New to the format? Start with the visual authoring guide in
 
 ## Install
 
-Requires Python 3.10+. The GitHub installs also need `git` and network access.
+Requires Python 3.10+ and `git`.
 
-### Install from GitHub
+With [pipx](https://pipx.pypa.io/) (recommended for a CLI), including Soul
+playback:
 
-To install the `shard` command with Soul playback included:
+```bash
+pipx install "shard[soul] @ git+https://github.com/oct9bre/shard-cli.git"
+```
+
+Or with pip:
 
 ```bash
 pip install "shard[soul] @ git+https://github.com/oct9bre/shard-cli.git"
 ```
 
-To install Shard alone, without Soul playback:
+Without Soul playback, use `shard` instead of `shard[soul]`. Shard alone still
+runs: slides are printed as plain Markdown and `:::` directives do not animate.
 
-```bash
-pip install "shard @ git+https://github.com/oct9bre/shard-cli.git"
-```
-
-Shard alone still runs normally: slides are printed as plain Markdown, and
-`:::` directives have no animation.
-
-To try the bundled example worlds, also clone the repository:
+From a checkout for development:
 
 ```bash
 git clone https://github.com/oct9bre/shard-cli.git
 cd shard-cli
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e ".[soul,dev]"   # or ".[dev]" for plain Markdown only
+```
+
+Verify:
+
+```bash
+shard --help
+```
+
+To try the bundled example worlds from a checkout:
+
+```bash
 shard check examples/demo
 shard run examples/demo
 ```
 
-### From a checkout
-
-Inside a cloned or downloaded Shard repository:
+Or run without installing at all:
 
 ```bash
-pip install -e ".[soul]"   # with Soul playback
-pip install -e .           # plain Markdown only
+PYTHONPATH=src python3 -m shard run examples/grid
 ```
-
-### Run without installing
-
-From a checkout, run Shard directly with `PYTHONPATH=src`:
-
-```bash
-PYTHONPATH=src python -m shard run examples/grid
-```
-
-This uses Soul playback when `soul-cli` is already installed and falls back to
-plain Markdown otherwise.
 
 ## Explore a world
 
