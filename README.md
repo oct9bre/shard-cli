@@ -37,6 +37,12 @@ Or with pip:
 pip install "shard[soul] @ git+https://github.com/oct9bre/shard-cli.git"
 ```
 
+Try it without installing, using [uv](https://docs.astral.sh/uv/):
+
+```bash
+uvx --from "shard[soul] @ git+https://github.com/oct9bre/shard-cli.git" shard --help
+```
+
 Without Soul playback, use `shard` instead of `shard[soul]`. Shard alone still
 runs: slides are printed as plain Markdown and `:::` directives do not animate.
 
