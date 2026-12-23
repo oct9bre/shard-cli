@@ -1,6 +1,8 @@
 import asyncio
 
 import pytest
+from rich.console import Console
+from rich.text import Text
 
 from shard.core.graph import Engine, SlideGraph
 from shard.core.models import Direction as D
@@ -126,3 +128,132 @@ def test_strip_soul_directives_ignores_code_fences():
 
     raw = "```text\n::: fade\n```\n"
     assert "::: fade" in strip_directives(raw)
+
+
+def test_strip_soul_directives_removes_inline_tags():
+    from shard.tui.soul import strip_directives
+
+    raw = "Inline [fade:duration=1.4;from=grey50]prose[/fade] stays, `[fade]code[/fade]` too.\n"
+    plain = strip_directives(raw)
+
+    assert plain == "Inline prose stays, `[fade]code[/fade]` too.\n"
+
+
+def test_soul_output_tolerates_unknown_inline_style():
+    from shard.tui.soul import SHARD_SOUL_THEME, SoulOutput
+
+    app = FakeHost()
+    console = Console(
+        width=40,
+        force_terminal=False,
+        color_system="truecolor",
+        theme=SHARD_SOUL_THEME.rich_theme(),
+        highlight=False,
+    )
+    output = SoulOutput(app, FakeStage(), console, 1)
+    line = Text()
+    line.append("prose", style="soul.fade")
+    output.write_line(line)
+
+    assert app.shown[-1].plain == "prose"
+
+
+class FakeStage:
+    pass
+
+
+class FakeHost:
+    def __init__(self) -> None:
+        self.generation = 1
+        self.shown: list[Text] = []
+
+    def show_output(self, stage, screen, generation: int) -> None:
+        if generation == self.generation:
+            self.shown.append(screen)
+
+
+def test_soul_stage_show_is_host_neutral():
+    from textual.app import App, ComposeResult
+
+    from shard.tui.soul import SoulStage
+
+    class HostApp(App[None]):
+        def __init__(self, with_follow: bool) -> None:
+            super().__init__()
+            self.with_follow = with_follow
+            self.followed = 0
+
+        def compose(self) -> ComposeResult:
+            yield SoulStage(id="stage")
+
+        def follow_output(self) -> None:
+            self.followed += 1
+
+    async def run():
+        plain = HostApp(with_follow=False)
+        async with plain.run_test() as pilot:
+            await pilot.pause()
+            stage = plain.query_one("#stage", SoulStage)
+            stage.show(Text("hi"), follow=True)
+            assert stage.render().plain == "hi"
+
+        following = HostApp(with_follow=True)
+        async with following.run_test() as pilot:
+            await pilot.pause()
+            stage = following.query_one("#stage", SoulStage)
+            stage.show(Text("hi"), follow=True)
+            assert following.followed == 1
+
+    asyncio.run(run())
+
+
+def test_map_scrolls_both_axes_without_moving_the_engine():
+    from textual.containers import ScrollableContainer
+    from textual.widgets import Static
+
+    from shard.core.graph import Engine, SlideGraph
+    from shard.core.models import Slide
+
+    graph = SlideGraph(
+        nodes={
+            "hub": Slide(
+                "hub",
+                "[[up]] [[right]] [[down]] [[left]]",
+                {D.UP: "up", D.RIGHT: "right", D.DOWN: "down", D.LEFT: "left"},
+            ),
+            "up": Slide("up", "north", {D.DOWN: "hub"}),
+            "right": Slide("right", "east", {D.LEFT: "hub"}),
+            "down": Slide("down", "south", {D.UP: "hub"}),
+            "left": Slide("left", "west", {D.RIGHT: "hub"}),
+        },
+        start_node_id="hub",
+    )
+    engine = Engine(graph)
+
+    async def run():
+        app = ShardApp(engine=engine, world_name="probe", soul=False)
+        async with app.run_test(size=(40, 14)) as pilot:
+            await pilot.pause()
+            await pilot.press("tab")
+            await pilot.pause(0.2)
+            scroller = app.screen.query_one("#map-scroll", ScrollableContainer)
+            canvas = app.screen.query_one("#map-canvas", Static)
+            assert scroller.max_scroll_x > 0
+            assert scroller.max_scroll_y > 0
+            assert max(len(line) for line in canvas.content.plain.splitlines()) == 54
+
+            await pilot.press("right")
+            await pilot.pause()
+            assert scroller.scroll_x > 0
+            await pilot.press("down")
+            await pilot.pause()
+            assert scroller.scroll_y > 0
+            await pilot.press("left")
+            await pilot.pause()
+            assert scroller.scroll_x == 0
+            await pilot.press("up")
+            await pilot.pause()
+            assert scroller.scroll_y == 0
+            assert engine.active_id == "hub"
+
+    asyncio.run(run())

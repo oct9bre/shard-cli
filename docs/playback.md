@@ -26,7 +26,9 @@ restart. For the smallest possible maze, try `shard run examples/grid`.
 
 Press `Tab` to open the map of discovered rooms. Shard places each room by
 following exits from the starting slide and only connects rooms whose direction
-matches a declared exit — no coordinates are stored in Markdown.
+matches a declared exit — no coordinates are stored in Markdown. When the map
+is larger than the terminal, the arrow keys, `hjkl`, `PageUp`/`PageDown` and
+the mouse pan the map without moving the active slide.
 
 ![Shard's map overlay showing the discovered demo world](map.png)
 

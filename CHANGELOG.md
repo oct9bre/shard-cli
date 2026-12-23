@@ -4,6 +4,21 @@ All notable changes to Shard are recorded here.
 
 ## Unreleased
 
+- The map overlay is pannable: it uses a `ScrollableContainer` and a
+  non-wrapping canvas, so worlds larger than the terminal scroll on both axes
+  with the arrow keys, `hjkl`, PageUp/PageDown and the mouse without moving the
+  active slide. The legend no longer wraps.
+- Soul playback accepts any Textual host, not just `ShardApp`: `SoulStage.show`
+  only calls `follow_output()` when the running app provides it, and `SoulOutput`
+  resolves the cross-thread bridge through the host's running app. Unknown
+  inline Soul styles such as `soul.fade` render as plain text instead of
+  raising.
+- Shared Soul markup helpers live in `shard.core.markup` (`strip_soul_markup`
+  and length-preserving `mask_soul_markup`); the plain Markdown fallback now
+  strips inline `[fade:...]...[/fade]` tags as well as `:::` fences, leaving
+  code and inline code untouched.
+- Selection colours for `Screen` and `Input` follow Shard's Tokyo Night
+  palette instead of Textual's default.
 - `shard check` now reports orphan files: slides whose id no exit references,
   computed from in-degree over the full slide dependency graph while excluding
   the starting slide.

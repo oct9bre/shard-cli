@@ -10,7 +10,7 @@ from rich.console import Console
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal, ScrollableContainer, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Markdown, Static
 
@@ -47,6 +47,7 @@ from .theme import (
     MAGENTA,
     MUTED,
     RULE,
+    SELECTION,
     YELLOW,
 )
 
@@ -263,12 +264,26 @@ class MapScreen(ModalScreen[None]):
         t.append(" close", style=MUTED)
         return t
 
+    def on_mount(self) -> None:
+        self.query_one("#map-scroll", ScrollableContainer).focus()
+
+    def scroll_direction(self, direction: Direction) -> None:
+        scroller = self.query_one("#map-scroll", ScrollableContainer)
+        if direction is Direction.UP:
+            scroller.scroll_up(animate=False)
+        elif direction is Direction.DOWN:
+            scroller.scroll_down(animate=False)
+        elif direction is Direction.LEFT:
+            scroller.scroll_left(animate=False)
+        else:
+            scroller.scroll_right(animate=False)
+
     def compose(self) -> ComposeResult:
         with Horizontal(id="map-topbar"):
             yield Static(self._brand(), id="map-brand")
             yield Static(self._meta(), id="map-meta")
         yield Static(id="map-rule-top")
-        with VerticalScroll(id="map-scroll"):
+        with ScrollableContainer(id="map-scroll"):
             yield Static(render_map(self.engine, self.positions), id="map-canvas")
         yield Static(id="map-rule-bottom")
         with Horizontal(id="map-foot"):
@@ -288,6 +303,17 @@ class ShardApp(App[None]):
     Screen {{
         background: {BG};
         color: {FG};
+        & > .screen--selection {{
+            background: {SELECTION};
+            color: {FG};
+        }}
+    }}
+
+    Input {{
+        & > .input--selection {{
+            background: {SELECTION};
+            color: {FG};
+        }}
     }}
 
     #topbar {{
@@ -444,6 +470,7 @@ class ShardApp(App[None]):
     }}
 
     #map-scroll {{
+        width: 100%;
         height: 1fr;
         align-horizontal: center;
         align-vertical: middle;
@@ -455,6 +482,7 @@ class ShardApp(App[None]):
     #map-canvas {{
         width: auto;
         height: auto;
+        text-wrap: nowrap;
     }}
 
     #map-foot {{
@@ -464,6 +492,8 @@ class ShardApp(App[None]):
 
     #map-legend {{
         width: 1fr;
+        text-wrap: nowrap;
+        overflow: hidden;
     }}
 
     #map-keys {{
@@ -824,6 +854,9 @@ class ShardApp(App[None]):
         self._play_slide(instant=False)
 
     def _try_move(self, direction: Direction) -> None:
+        if isinstance(self.screen, MapScreen):
+            self.screen.scroll_direction(direction)
+            return
         if self._in_modal():
             return
         if self.use_soul:

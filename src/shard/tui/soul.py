@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol
 
 from rich.cells import cell_len
 from rich.console import Console
@@ -18,6 +18,7 @@ from rich.style import Style
 from rich.text import Span, Text
 from textual.widgets import Static
 
+from ..core.markup import strip_soul_markup
 from .theme import BG_SOFT, CYAN, FG, INK, MAGENTA, MUTED, RULE, YELLOW
 
 if TYPE_CHECKING:
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
     from soul.parse import parse_markdown as parse_markdown
     from soul.theme import Theme as Theme
 
-    from .app import ShardApp
 
     SOUL_AVAILABLE: bool
 else:
@@ -71,32 +71,12 @@ else:
 
 
 def strip_directives(markdown: str) -> str:
-    """Remove Soul directive fences for the plain Markdown fallback.
+    """Remove Soul directive fences and inline tags for the plain fallback.
 
-    The prose inside each fence is kept. Code fences are left untouched.
+    The prose inside each fence and inline tag is kept. Code fences and inline
+    code are left untouched.
     """
-    lines = markdown.splitlines()
-    output: list[str] = []
-    in_code = False
-    in_directive = False
-    for line in lines:
-        stripped = line.strip()
-        is_code_fence = stripped.startswith(("```", "~~~"))
-        if is_code_fence:
-            in_code = not in_code
-            output.append(line)
-            continue
-        if not in_code:
-            if not in_directive and stripped.startswith(":::") and stripped != ":::":
-                in_directive = True
-                continue
-            if in_directive and stripped == ":::":
-                in_directive = False
-                continue
-            if stripped == ":::":
-                continue
-        output.append(line)
-    return "\n".join(output)
+    return strip_soul_markup(markdown)
 
 
 PLAYBACK_SPEED = 1.6
@@ -306,15 +286,46 @@ class CancelledClock:
             raise PlaybackCancelled()
 
 
+def _resolve_style(console: Console, name: str | Style | None) -> Style:
+    """Resolve a semantic style, tolerating inline directive markers.
+
+    Soul names an inline tag such as ``soul.fade`` even though no theme entry
+    exists for it. Unknown styles stay plain text instead of breaking the frame.
+    """
+    if name is None:
+        return Style()
+    if isinstance(name, Style):
+        return name
+    try:
+        return console.get_style(name)
+    except Exception:
+        return Style()
+
+
 def _resolve_text(text: Text, console: Console) -> Text:
     """Turn semantic Soul styles into concrete Rich styles for Textual."""
     resolved = Text(text.plain)
     if text.style:
-        resolved.style = console.get_style(text.style)
+        resolved.style = _resolve_style(console, text.style)
     for span in text.spans:
-        style = console.get_style(span.style) if span.style else Style()
+        style = _resolve_style(console, span.style)
         resolved.spans.append(Span(span.start, span.end, style))
     return resolved
+
+
+class SoulHost(Protocol):
+    """Anything that can own a Soul stage and paint its frames.
+
+    ``ShardApp`` is one; a screen inside another Textual app is another. Its
+    running app provides the cross-thread bridge when playback is animated.
+    """
+
+    @property
+    def generation(self) -> int: ...
+
+    def show_output(
+        self, stage: SoulStage, screen: Text, generation: int
+    ) -> None: ...
 
 
 class SoulOutput:
@@ -322,7 +333,7 @@ class SoulOutput:
 
     def __init__(
         self,
-        app: ShardApp,
+        app: SoulHost,
         stage: SoulStage,
         console: Console,
         generation: int,
@@ -360,10 +371,13 @@ class SoulOutput:
         try:
             if threading.current_thread() is threading.main_thread():
                 self.app.show_output(self.stage, screen, self.generation)
-            else:
-                self.app.call_from_thread(
-                    self.app.show_output, self.stage, screen, self.generation
-                )
+                return
+            caller = getattr(self.app, "call_from_thread", None)
+            if not callable(caller):
+                running = getattr(self.app, "app", None)
+                caller = getattr(running, "call_from_thread", None)
+            if callable(caller):
+                caller(self.app.show_output, self.stage, screen, self.generation)
         except Exception:
             # The app can close while a playback thread is still waking up.
             return None
@@ -409,7 +423,9 @@ class SoulStage(Static):
     def show(self, screen: Text, follow: bool = False) -> None:
         self.update(screen)
         if follow:
-            cast(ShardApp, self.app).follow_output()
+            follow_output = getattr(self.app, "follow_output", None)
+            if callable(follow_output):
+                follow_output()
 
     @property
     def content_width(self) -> int:
